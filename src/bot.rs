@@ -178,6 +178,9 @@ pub fn play(level: Level, seed: u64, pace: f32, slip: f32) -> Result<Report, Str
 }
 
 fn invariants(g: &Game) -> Result<(), String> {
+    if g.phase == Phase::Play && !g.ammo_ok() {
+        return Err(format!("the cannon holds a colour that isn't on the track at {:.1}s", g.time));
+    }
     for t in &g.tracks {
         for w in t.balls.windows(2) {
             let need = D * (w[0].grow + w[1].grow) * 0.5;

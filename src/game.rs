@@ -48,6 +48,9 @@ impl Power {
     }
 }
 
+/// How far along the track a marble is fully clear of the gate it rolls out of.
+const OUT: f32 = D * 1.5;
+
 #[derive(Clone)]
 pub struct Ball {
     pub s: f32,
@@ -483,11 +486,18 @@ impl Game {
 
     // ----- helpers -----
 
+    /// Both marbles in the cannon match something on the track (or a shot about to land).
+    pub fn ammo_ok(&self) -> bool {
+        let out = |c: u8| self.tracks.iter().any(|t| t.balls.iter().any(|b| b.s > OUT && b.c == c));
+        !(0..8).any(out) || [self.cur, self.next].iter().all(|&c| out(c) || self.shots.iter().any(|s| s.c == c))
+    }
+
+    /// The colours on the track, not counting marbles still inside the gate.
     fn present(&self) -> Vec<u8> {
         let mut seen = [false; 8];
         for t in &self.tracks {
             for b in &t.balls {
-                if b.s > 0.0 {
+                if b.s > OUT {
                     seen[b.c as usize] = true;
                 }
             }
@@ -498,7 +508,9 @@ impl Game {
     fn draw_color(&mut self) -> u8 {
         let v = self.present();
         if v.is_empty() {
-            return self.rng.int(0, self.colors as i32 - 1) as u8;
+            // nothing is out yet: the colour that will be first
+            let first = self.tracks.iter().filter_map(|t| t.balls.last()).max_by(|a, b| a.s.total_cmp(&b.s)).map(|b| b.c);
+            return first.unwrap_or_else(|| self.rng.int(0, self.colors as i32 - 1) as u8);
         }
         // Lean towards colours near the front, where help is needed most.
         if self.rng.chance(0.3) {
@@ -507,7 +519,7 @@ impl Game {
             if n > 0 {
                 let k = self.rng.int(0, (n as i32 - 1).min(11)) as usize;
                 let b = &self.tracks[ti].balls[n - 1 - k];
-                if b.s > 0.0 {
+                if b.s > OUT {
                     return b.c;
                 }
             }
@@ -716,15 +728,22 @@ impl Game {
         self.recoil = (self.recoil - DT * 6.0).max(0.0);
         match self.phase {
             Phase::Intro => {
+                self.step_chains();
                 if self.phase_t > 1.7 {
                     self.set(Phase::Play);
                 }
-                self.step_chains();
+                // (with only one colour out so far, wait a moment for a choice)
+                if self.phase == Phase::Play || self.present().len() > 1 {
+                    self.refresh_colors();
+                }
             }
             Phase::Play => {
                 self.time += DT;
                 if self.scramble > 0.0 && (self.time / 0.45).fract() < DT / 0.45 {
-                    self.cur = (self.cur + 1) % self.colors as u8;
+                    let v = self.present();
+                    if let Some(&c) = v.iter().find(|&&c| c > self.cur).or(v.first()) {
+                        self.cur = c;
+                    }
                 }
                 self.step_chains();
                 self.step_shots();
@@ -744,19 +763,19 @@ impl Game {
         }
     }
 
+    /// Never leave the player holding a colour with nothing to match: swap it for one
+    /// that's on the track. (A shot in the air counts: it's about to land.)
     fn refresh_colors(&mut self) {
-        if self.spawning {
-            return;
-        }
         let v = self.present();
         if v.is_empty() {
             return;
         }
-        if !v.contains(&self.cur) {
-            self.cur = self.rng.pick(&v);
+        let useful = |g: &Game, c: u8| v.contains(&c) || g.shots.iter().any(|s| s.c == c);
+        if !useful(self, self.cur) {
+            self.cur = self.draw_color();
         }
-        if !v.contains(&self.next) {
-            self.next = self.rng.pick(&v);
+        if !useful(self, self.next) {
+            self.next = self.draw_color();
         }
     }
 
