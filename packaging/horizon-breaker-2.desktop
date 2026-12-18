@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Horizon Breaker 2
+GenericName=Marble Shooter
+Comment=Match three marbles and stop the chain before it reaches the hole
+Exec=horizon-breaker-2
+Icon=horizon-breaker-2
+Terminal=false
+Categories=Game;ArcadeGame;
+Keywords=marble;match;puzzle;arcade;
+StartupNotify=true

@@ -1,0 +1,16 @@
+Software renderer (this folder)
+
+Horizon Breaker 2 needs OpenGL. On a PC whose display driver has none (often a virtual
+machine, or a PC without its graphics driver installed), the game restarts itself
+from this folder, where Mesa's llvmpipe renderer draws everything on the CPU.
+It is slower than a graphics card but works anywhere. PCs with a working graphics
+driver never use this folder.
+
+opengl32.dll and libgallium_wgl.dll are from Mesa 3D, as built and distributed by
+the mesa-dist-win project:
+  https://www.mesa3d.org/
+  https://github.com/pal1000/mesa-dist-win
+
+Mesa is free software, mostly under the MIT licence; see
+https://docs.mesa3d.org/license.html. The build includes LLVM, under the
+Apache License 2.0 with LLVM Exceptions (https://llvm.org/LICENSE.txt).

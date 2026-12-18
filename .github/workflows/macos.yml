@@ -1,0 +1,48 @@
+# Builds the Mac .dmg (packaging/build-macos.sh) for each v* tag and attaches it,
+# with its checksum, to that tag's GitHub release. Run it by hand (Actions >
+# macOS build > Run workflow) to build an existing tag.
+name: macOS build
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build, e.g. v0.5.0"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  dmg:
+    runs-on: macos-15-intel
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - name: Build the app and disk image
+        run: packaging/build-macos.sh
+      - name: Attach to the release
+        run: |
+          VERSION=${TAG#v}
+          DMG=dist/HorizonBreaker2-$VERSION-macOS.dmg
+          # the release is published from a PC after the tag is pushed: wait for it
+          for i in $(seq 1 60); do
+            gh release view "$TAG" >/dev/null 2>&1 && break
+            sleep 30
+          done
+          gh release upload "$TAG" "$DMG" --clobber
+          # add the .dmg to the release's checksum list
+          SUMS=SHA256SUMS-$VERSION.txt
+          if gh release download "$TAG" -p "$SUMS" -D sums 2>/dev/null; then
+            grep -v -- "-macOS.dmg" "sums/$SUMS" > "$SUMS" || true
+          else
+            : > "$SUMS"
+          fi
+          (cd dist && shasum -a 256 "HorizonBreaker2-$VERSION-macOS.dmg") >> "$SUMS"
+          gh release upload "$TAG" "$SUMS" --clobber
