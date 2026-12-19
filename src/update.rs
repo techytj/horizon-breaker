@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-pub const REPO: &str = "techytj/horizon-breaker-2";
+pub const REPO: &str = "techytj/horizon-breaker";
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 /// Where the update card is.
@@ -134,7 +134,7 @@ impl Updater {
             let next = match open_installer(&apk) {
                 // the installer is up: if the player backs out, the card offers the update again
                 0 => self.found().unwrap_or(Phase::Idle),
-                1 => Phase::Failed { msg: "Turn on Horizon Breaker 2 in the list that just opened. Android then restarts the game: open Settings > Updates again to finish.".into() },
+                1 => Phase::Failed { msg: "Turn on Horizon Breaker in the list that just opened. Android then restarts the game: open Settings > Updates again to finish.".into() },
                 _ => Phase::Failed { msg: "Android's installer wouldn't open. Get the new APK from the download page instead.".into() },
             };
             set(&self.phase, next.clone());
@@ -330,7 +330,7 @@ fn plain_notes(body: &str) -> Vec<String> {
 fn agent() -> ureq::Agent {
     use std::time::Duration;
     ureq::Agent::config_builder()
-        .user_agent(format!("horizon-breaker-2/{CURRENT}"))
+        .user_agent(format!("horizon-breaker/{CURRENT}"))
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_recv_response(Some(Duration::from_secs(30)))
         .build()
@@ -399,7 +399,7 @@ fn update_dir() -> PathBuf {
     if let Some(d) = crate::android::files_dir() {
         return d.join("updates");
     }
-    std::env::temp_dir().join("horizon-breaker-2-update")
+    std::env::temp_dir().join("horizon-breaker-update")
 }
 
 #[cfg(target_os = "android")]
@@ -546,7 +546,7 @@ fn install_package(pkg: &Path, cmd: &[&str], installing: &dyn Fn(&str)) -> Resul
     }
     let _ = std::fs::remove_file(pkg);
     installing("Restarting…");
-    relaunch_later("", Path::new("/usr/bin/horizon-breaker-2"))
+    relaunch_later("", Path::new("/usr/bin/horizon-breaker"))
 }
 
 #[cfg(unix)]
@@ -578,7 +578,7 @@ fn install_mac(dmg: &Path, app: &Path, installing: &dyn Fn(&str)) -> Result<(), 
     let _ = std::fs::remove_file(dmg);
     if !copied {
         let _ = std::fs::remove_dir_all(&fresh);
-        return Err(format!("Couldn't write to {}. Move Horizon Breaker 2 into your Applications folder, or update from the download page.", parent.display()));
+        return Err(format!("Couldn't write to {}. Move Horizon Breaker into your Applications folder, or update from the download page.", parent.display()));
     }
     let _ = std::process::Command::new("xattr").args(["-dr", "com.apple.quarantine"]).arg(&fresh).status();
     let _ = std::fs::remove_dir_all(&old);
@@ -623,7 +623,7 @@ fn windows_helper(file: &Path, dir: &Path, setup: bool) -> Result<(), String> {
         format!("rmdir /s /q \"{w}\" 2>nul\r\nmkdir \"{w}\"\r\ntar -xf \"{f}\" -C \"{w}\"\r\nif errorlevel 1 goto launch\r\nrobocopy \"{w}\" \"{d}\" /E /R:5 /W:1 /NFL /NDL /NJH /NJS /NP >nul\r\nrmdir /s /q \"{w}\"\r\n")
     };
     let script = format!(
-        "@echo off\r\n:wait\r\ntasklist /FI \"PID eq {pid}\" 2>nul | find \"{pid}\" >nul && (ping -n 2 127.0.0.1 >nul & goto wait)\r\n{apply}:launch\r\nstart \"\" \"{d}\\horizon-breaker-2.exe\"\r\ndel \"{f}\" 2>nul\r\n(goto) 2>nul & del \"%~f0\"\r\n"
+        "@echo off\r\n:wait\r\ntasklist /FI \"PID eq {pid}\" 2>nul | find \"{pid}\" >nul && (ping -n 2 127.0.0.1 >nul & goto wait)\r\n{apply}:launch\r\nstart \"\" \"{d}\\horizon-breaker.exe\"\r\ndel \"{f}\" 2>nul\r\n(goto) 2>nul & del \"%~f0\"\r\n"
     );
     let bat = tmp.join("finish-update.cmd");
     std::fs::write(&bat, script).map_err(|e| format!("Couldn't prepare the update: {e}"))?;
@@ -671,15 +671,15 @@ fn detect_for(exe: &Path) -> Kind {
     if let Some(ai) = std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_file()) {
         return Kind::AppImage(ai);
     }
-    if exe == Path::new("/usr/bin/horizon-breaker-2") {
-        if Path::new("/var/lib/dpkg/info/horizon-breaker-2.list").exists() {
+    if exe == Path::new("/usr/bin/horizon-breaker") {
+        if Path::new("/var/lib/dpkg/info/horizon-breaker.list").exists() {
             return Kind::Deb;
         }
-        let pac = std::fs::read_dir("/var/lib/pacman/local").map(|d| d.flatten().any(|e| e.file_name().to_string_lossy().starts_with("horizon-breaker-2-"))).unwrap_or(false);
+        let pac = std::fs::read_dir("/var/lib/pacman/local").map(|d| d.flatten().any(|e| e.file_name().to_string_lossy().starts_with("horizon-breaker-"))).unwrap_or(false);
         if pac {
             return Kind::Pacman;
         }
-        let rpm = std::process::Command::new("rpm").args(["-q", "horizon-breaker-2"]).output().map(|o| o.status.success()).unwrap_or(false);
+        let rpm = std::process::Command::new("rpm").args(["-q", "horizon-breaker"]).output().map(|o| o.status.success()).unwrap_or(false);
         if rpm {
             return Kind::Rpm;
         }
@@ -691,7 +691,7 @@ fn detect_for(exe: &Path) -> Kind {
 fn detect_for(exe: &Path) -> Kind {
     let Some(mut dir) = exe.parent().map(Path::to_path_buf) else { return Kind::Manual("Couldn't find the game's folder.") };
     // the copy in "software" is the software-renderer twin of the main .exe
-    if dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("software")) && dir.parent().is_some_and(|p| p.join("horizon-breaker-2.exe").exists()) {
+    if dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("software")) && dir.parent().is_some_and(|p| p.join("horizon-breaker.exe").exists()) {
         dir = dir.parent().unwrap().to_path_buf();
     }
     if dir.join("Uninstall.exe").exists() {
@@ -709,7 +709,7 @@ fn detect_for(exe: &Path) -> Kind {
     let Some(app) = app else { return Kind::Manual("This copy isn't a Mac app bundle, so it can't update itself. Get the new version from the download page.") };
     let s = app.to_string_lossy();
     if s.contains("/AppTranslocation/") || s.starts_with("/Volumes/") {
-        return Kind::Manual("Drag Horizon Breaker 2 into your Applications folder first, then it can update itself. Or get the new version from the download page.");
+        return Kind::Manual("Drag Horizon Breaker into your Applications folder first, then it can update itself. Or get the new version from the download page.");
     }
     Kind::Mac(app)
 }

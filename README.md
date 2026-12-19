@@ -1,14 +1,12 @@
-# Horizon Breaker 2
+# Horizon Breaker
 
 A marble shooter set at the edge of space. A chain of burning meteors rolls along
 the rails toward a black hole. Fire into it, match three or more of a colour, and
 clear the chain before it crosses the horizon.
 
-It is the follow-up to [Horizon Breaker](https://github.com/techytj/horizon-breaker).
+![Horizon Breaker title screen](docs/title.png)
 
-![Horizon Breaker 2 title screen](docs/title.png)
-
-![Horizon Breaker 2 in play](docs/play.png)
+![Horizon Breaker in play](docs/play.png)
 
 ## How it plays
 
@@ -57,8 +55,8 @@ meteors for glass marbles, and has a calm setting with less shaking.
 
 ## Install
 
-**Windows 10 / 11** (64-bit): run `HorizonBreaker2-0.1.3-Setup.exe`, or unzip
-`HorizonBreaker2-0.1.3-windows-portable.zip` and run `horizon-breaker-2.exe`. Windows
+**Windows 10 / 11** (64-bit): run `HorizonBreaker-1.0.0-Setup.exe`, or unzip
+`HorizonBreaker-1.0.0-windows-portable.zip` and run `horizon-breaker.exe`. Windows
 may warn about an unknown publisher: choose **More info > Run anyway**. Without an
 OpenGL graphics driver the game uses a bundled software renderer, which is slower.
 
@@ -68,23 +66,23 @@ isn't notarized by Apple, so the first time, click **Done** on the warning, then
 
 **Debian / Ubuntu** (Ubuntu 22.04 or newer, Debian 12 or newer):
 
-    sudo apt install ./horizon-breaker-2_0.1.3_amd64.deb
+    sudo apt install ./horizon-breaker_1.0.0_amd64.deb
 
 **Fedora** (the package isn't signed):
 
-    sudo rpm -U --nosignature ./horizon-breaker-2-0.1.3-1.x86_64.rpm
+    sudo rpm -U --nosignature ./horizon-breaker-1.0.0-1.x86_64.rpm
 
 **Arch Linux:**
 
-    sudo pacman -U horizon-breaker-2-0.1.3-1-x86_64.pkg.tar.zst
+    sudo pacman -U horizon-breaker-1.0.0-1-x86_64.pkg.tar.zst
 
 **Any other Linux:**
 
-    chmod +x HorizonBreaker2-0.1.3-x86_64.AppImage
-    ./HorizonBreaker2-0.1.3-x86_64.AppImage
+    chmod +x HorizonBreaker-1.0.0-x86_64.AppImage
+    ./HorizonBreaker-1.0.0-x86_64.AppImage
 
 **Android TV** (made for the Nvidia Shield): install
-`HorizonBreaker2-0.1.3-android-tv.apk`. It needs a controller or the remote; phones
+`HorizonBreaker-1.0.0-android-tv.apk`. It needs a controller or the remote; phones
 aren't supported.
 
 The game can update itself from **Settings > Updates**.
@@ -97,8 +95,8 @@ You need Rust, and on Linux the ALSA development files.
 
 - `packaging/build-packages.sh` builds the Linux and Windows packages (needs podman or docker).
 - `packaging/android/build-apk.sh` builds the Android TV app.
-- `horizon-breaker-2 --selftest` has an automatic player try every track.
-- `horizon-breaker-2 --bench` measures the frame rate.
+- `horizon-breaker --selftest` has an automatic player try every track.
+- `horizon-breaker --bench` measures the frame rate.
 
 `vendor/miniquad` is miniquad 0.4.11 with fixes for leaving and returning to the game on
 Android.

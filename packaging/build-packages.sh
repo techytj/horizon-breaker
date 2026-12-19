@@ -39,51 +39,53 @@ linux() {
     curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal >/dev/null
     . "$HOME/.cargo/env"
     CARGO_TARGET_DIR=/src/target/pkg/build cargo build --release --locked
-    cp /src/target/pkg/build/release/horizon-breaker-2 /src/target/pkg/stage/
+    cp /src/target/pkg/build/release/horizon-breaker /src/target/pkg/stage/
   '
-  cp packaging/horizon-breaker-2.desktop packaging/horizon-breaker-2.png README.md LICENSE assets/FONT-LICENSE.txt "$STAGE"/
+  cp packaging/horizon-breaker.desktop packaging/horizon-breaker.png README.md LICENSE assets/FONT-LICENSE.txt "$STAGE"/
 
   # 2. .deb (assembled in a container that has dpkg-deb)
   "$ENGINE" run --rm -v "$PWD":/src:Z -w /src -e VERSION="$VERSION" docker.io/library/ubuntu:22.04 bash -euc '
     R=/tmp/deb; S=/src/target/pkg/stage
-    install -Dm755 $S/horizon-breaker-2 $R/usr/bin/horizon-breaker-2
-    install -Dm644 $S/horizon-breaker-2.desktop $R/usr/share/applications/horizon-breaker-2.desktop
-    install -Dm644 $S/horizon-breaker-2.png $R/usr/share/icons/hicolor/256x256/apps/horizon-breaker-2.png
-    install -Dm644 $S/README.md $R/usr/share/doc/horizon-breaker-2/README.md
+    install -Dm755 $S/horizon-breaker $R/usr/bin/horizon-breaker
+    install -Dm644 $S/horizon-breaker.desktop $R/usr/share/applications/horizon-breaker.desktop
+    install -Dm644 $S/horizon-breaker.png $R/usr/share/icons/hicolor/256x256/apps/horizon-breaker.png
+    install -Dm644 $S/README.md $R/usr/share/doc/horizon-breaker/README.md
     { echo "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/"
-      echo "Upstream-Name: horizon-breaker-2"
-      echo "Source: https://github.com/techytj/horizon-breaker-2"
+      echo "Upstream-Name: horizon-breaker"
+      echo "Source: https://github.com/techytj/horizon-breaker"
       echo; echo "Files: *"; echo "License: MIT"; echo; sed "s/^/ /; s/^ $/ ./" $S/LICENSE
       echo; echo "Files: NotoSans-Bold.ttf (built into the program)"; echo "License: OFL-1.1"; echo; sed "s/^/ /; s/^ $/ ./" $S/FONT-LICENSE.txt
-    } > $R/usr/share/doc/horizon-breaker-2/copyright
+    } > $R/usr/share/doc/horizon-breaker/copyright
     SIZE=$(du -sk $R/usr | cut -f1)
     mkdir -p $R/DEBIAN
     cat > $R/DEBIAN/control <<CTL
-Package: horizon-breaker-2
+Package: horizon-breaker
 Version: $VERSION
 Section: games
 Priority: optional
 Architecture: amd64
 Installed-Size: $SIZE
 Depends: libc6 (>= 2.35), libasound2t64 (>= 1.0.16) | libasound2 (>= 1.0.16), libgl1, libx11-6, libxi6, libxkbcommon0, libudev1
+Conflicts: horizon-breaker-2
+Replaces: horizon-breaker-2
 Maintainer: TechyTJ <https://github.com/techytj>
-Homepage: https://github.com/techytj/horizon-breaker-2
+Homepage: https://github.com/techytj/horizon-breaker
 Description: Marble-shooting puzzle game: match three, stop the chain
  Fire marbles into a rolling chain, match three or more of a colour to pop
  them, and stop the chain before it falls into the black hole. Sixty tracks and
  six bosses across six regions of space, plus Endless, time trial,
  one-life and boss run modes.
 CTL
-    dpkg-deb --root-owner-group --build $R /src/dist/horizon-breaker-2_${VERSION}_amd64.deb
+    dpkg-deb --root-owner-group --build $R /src/dist/horizon-breaker_${VERSION}_amd64.deb
   '
 
   # 3. .rpm from the same binary
-  rpmbuild -bb packaging/horizon-breaker-2.spec \
+  rpmbuild -bb packaging/horizon-breaker.spec \
     --define "_topdir $PWD/target/pkg/rpm" \
     --define "pkg_version $VERSION" \
     --define "stage $PWD/$STAGE" \
     --define "dist %{nil}"
-  cp target/pkg/rpm/RPMS/x86_64/horizon-breaker-2-"$VERSION"-1.x86_64.rpm dist/
+  cp target/pkg/rpm/RPMS/x86_64/horizon-breaker-"$VERSION"-1.x86_64.rpm dist/
 
   # 4. Arch Linux package (makepkg must not run as root, so it runs as a build user)
   mkdir -p target/pkg/arch
@@ -95,7 +97,7 @@ CTL
     su builder -c "PKGDEST=/src/target/pkg/arch makepkg --nodeps --noconfirm -f" >/dev/null
     chown -R '"$OWNER"' /src/target/pkg/arch
   '
-  cp target/pkg/arch/horizon-breaker-2-"$VERSION"-1-x86_64.pkg.tar.zst dist/
+  cp target/pkg/arch/horizon-breaker-"$VERSION"-1-x86_64.pkg.tar.zst dist/
 
   # 5. AppImage (appimagetool runs extracted, so no FUSE is needed in the container)
   "$ENGINE" run --rm -v "$PWD":/src:Z -w /src -e VERSION="$VERSION" docker.io/library/ubuntu:22.04 bash -euc '
@@ -104,17 +106,17 @@ CTL
     curl -sSfL -o /tmp/appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
     chmod +x /tmp/appimagetool
     A=/src/target/pkg/AppDir; S=/src/target/pkg/stage
-    install -Dm755 $S/horizon-breaker-2 $A/usr/bin/horizon-breaker-2
-    install -Dm644 $S/horizon-breaker-2.desktop $A/usr/share/applications/horizon-breaker-2.desktop
-    install -Dm644 $S/horizon-breaker-2.png $A/usr/share/icons/hicolor/256x256/apps/horizon-breaker-2.png
-    install -Dm644 $S/LICENSE $A/usr/share/doc/horizon-breaker-2/LICENSE
-    install -Dm644 $S/FONT-LICENSE.txt $A/usr/share/doc/horizon-breaker-2/FONT-LICENSE.txt
-    cp $S/horizon-breaker-2.desktop $S/horizon-breaker-2.png $A/
-    ln -sf horizon-breaker-2.png $A/.DirIcon
-    printf "#!/bin/sh\nHERE=\"\$(dirname \"\$(readlink -f \"\$0\")\")\"\nexec \"\$HERE/usr/bin/horizon-breaker-2\" \"\$@\"\n" > $A/AppRun
+    install -Dm755 $S/horizon-breaker $A/usr/bin/horizon-breaker
+    install -Dm644 $S/horizon-breaker.desktop $A/usr/share/applications/horizon-breaker.desktop
+    install -Dm644 $S/horizon-breaker.png $A/usr/share/icons/hicolor/256x256/apps/horizon-breaker.png
+    install -Dm644 $S/LICENSE $A/usr/share/doc/horizon-breaker/LICENSE
+    install -Dm644 $S/FONT-LICENSE.txt $A/usr/share/doc/horizon-breaker/FONT-LICENSE.txt
+    cp $S/horizon-breaker.desktop $S/horizon-breaker.png $A/
+    ln -sf horizon-breaker.png $A/.DirIcon
+    printf "#!/bin/sh\nHERE=\"\$(dirname \"\$(readlink -f \"\$0\")\")\"\nexec \"\$HERE/usr/bin/horizon-breaker\" \"\$@\"\n" > $A/AppRun
     chmod +x $A/AppRun
-    APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 /tmp/appimagetool --no-appstream $A /src/dist/HorizonBreaker2-${VERSION}-x86_64.AppImage >/dev/null
-    chown '"$OWNER"' /src/dist/HorizonBreaker2-${VERSION}-x86_64.AppImage
+    APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 /tmp/appimagetool --no-appstream $A /src/dist/HorizonBreaker-${VERSION}-x86_64.AppImage >/dev/null
+    chown '"$OWNER"' /src/dist/HorizonBreaker-${VERSION}-x86_64.AppImage
     rm -rf $A
   '
 }
@@ -129,8 +131,8 @@ windows() {
     export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc
     CARGO_TARGET_DIR=/src/target/pkg/win cargo build --release --locked --target x86_64-pc-windows-gnu
     W=/src/target/pkg/winstage; rm -rf $W; mkdir -p $W
-    cp /src/target/pkg/win/x86_64-pc-windows-gnu/release/horizon-breaker-2.exe $W/
-    cp /src/packaging/horizon-breaker-2.ico $W/
+    cp /src/target/pkg/win/x86_64-pc-windows-gnu/release/horizon-breaker.exe $W/
+    cp /src/packaging/horizon-breaker.ico $W/
     sed "s/$/\r/" /src/LICENSE > $W/LICENSE.txt
     sed "s/$/\r/" /src/assets/FONT-LICENSE.txt > $W/FONT-LICENSE.txt
     sed "s/$/\r/" /src/README.md > $W/README.txt
@@ -142,10 +144,10 @@ windows() {
     echo "'"$MESA_SHA256"'  $M/$MESA" | sha256sum -c --quiet
     rm -rf $M/x && 7z x -y -o$M/x $M/$MESA x64/opengl32.dll x64/libgallium_wgl.dll >/dev/null
     mkdir -p $W/software
-    cp $W/horizon-breaker-2.exe $M/x/x64/opengl32.dll $M/x/x64/libgallium_wgl.dll $W/software/
+    cp $W/horizon-breaker.exe $M/x/x64/opengl32.dll $M/x/x64/libgallium_wgl.dll $W/software/
     sed "s/$/\r/" /src/packaging/windows/MESA-NOTICE.txt > $W/software/MESA-NOTICE.txt
-    makensis -V2 -DVERSION=$VERSION -DSRC=$W -DOUT=/src/dist/HorizonBreaker2-${VERSION}-Setup.exe /src/packaging/windows/installer.nsi
-    (cd $W && zip -q -9 -r /src/dist/HorizonBreaker2-${VERSION}-windows-portable.zip horizon-breaker-2.exe LICENSE.txt FONT-LICENSE.txt README.txt software)
+    makensis -V2 -DVERSION=$VERSION -DSRC=$W -DOUT=/src/dist/HorizonBreaker-${VERSION}-Setup.exe /src/packaging/windows/installer.nsi
+    (cd $W && zip -q -9 -r /src/dist/HorizonBreaker-${VERSION}-windows-portable.zip horizon-breaker.exe LICENSE.txt FONT-LICENSE.txt README.txt software)
     chown -R '"$OWNER"' /src/dist /src/target/pkg/win /src/target/pkg/winstage
   '
 }

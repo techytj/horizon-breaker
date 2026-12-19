@@ -1,4 +1,4 @@
-//! A few lines in the system log on Android (adb logcat -s HorizonBreaker2): how long
+//! A few lines in the system log on Android (adb logcat -s HorizonBreaker): how long
 //! startup took and, every few seconds, the frame rate. On a TV box there is no other
 //! way to see why the game might be slow. Elsewhere this does nothing.
 
@@ -7,7 +7,7 @@ pub fn log(msg: &str) {
     extern "C" {
         fn __android_log_write(prio: i32, tag: *const std::ffi::c_char, text: *const std::ffi::c_char) -> i32;
     }
-    let tag = c"HorizonBreaker2";
+    let tag = c"HorizonBreaker";
     if let Ok(text) = std::ffi::CString::new(msg) {
         unsafe {
             __android_log_write(4, tag.as_ptr(), text.as_ptr());

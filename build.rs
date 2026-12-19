@@ -33,20 +33,20 @@ fn main() {
 }
 
 fn windows_icon() {
-    println!("cargo:rerun-if-changed=packaging/horizon-breaker-2.rc");
-    println!("cargo:rerun-if-changed=packaging/horizon-breaker-2.ico");
+    println!("cargo:rerun-if-changed=packaging/horizon-breaker.rc");
+    println!("cargo:rerun-if-changed=packaging/horizon-breaker.ico");
     let windres = ["x86_64-w64-mingw32-windres", "windres"].into_iter().find(|w| std::process::Command::new(w).arg("--version").output().is_ok());
     let Some(windres) = windres else {
         println!("cargo:warning=windres not found: the .exe gets no icon");
         return;
     };
-    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("horizon-breaker-2-res.o");
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("horizon-breaker-res.o");
     let version = std::env::var("CARGO_PKG_VERSION").unwrap();
     let nums: Vec<&str> = version.split('.').collect();
     let comma = format!("{},{},{},0", nums.first().unwrap_or(&"0"), nums.get(1).unwrap_or(&"0"), nums.get(2).unwrap_or(&"0"));
     let ok = std::process::Command::new(windres)
         .args(["--include-dir", "packaging", "-D", &format!("VER_COMMA={}", comma), "-D", &format!("VER_STR=\\\"{}\\\"", version)])
-        .arg("packaging/horizon-breaker-2.rc")
+        .arg("packaging/horizon-breaker.rc")
         .args(["-O", "coff", "-o"])
         .arg(&out)
         .status()

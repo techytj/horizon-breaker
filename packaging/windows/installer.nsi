@@ -1,4 +1,4 @@
-; Horizon Breaker 2 installer for Windows (64-bit), built with NSIS (makensis).
+; Horizon Breaker installer for Windows (64-bit), built with NSIS (makensis).
 ; build-packages.sh passes VERSION, SRC (folder with the built files) and OUT.
 Unicode true
 SetCompressor /SOLID lzma
@@ -7,16 +7,16 @@ SetCompressor /SOLID lzma
 !include "x64.nsh"
 !include "Sections.nsh"
 
-!define APP "Horizon Breaker 2"
-!define EXE "horizon-breaker-2.exe"
+!define APP "Horizon Breaker"
+!define EXE "horizon-breaker.exe"
 !define PUBLISHER "TechyTJ"
-!define URL "https://github.com/techytj/horizon-breaker-2"
-!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\HorizonBreaker2"
+!define URL "https://github.com/techytj/horizon-breaker"
+!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\HorizonBreaker"
 
 Name "${APP}"
 OutFile "${OUT}"
 InstallDir "$PROGRAMFILES64\${APP}"
-InstallDirRegKey HKLM "Software\HorizonBreaker2" "InstallDir"
+InstallDirRegKey HKLM "Software\HorizonBreaker" "InstallDir"
 RequestExecutionLevel admin
 BrandingText "${APP} ${VERSION}"
 
@@ -28,8 +28,8 @@ VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "MIT licence"
 
-!define MUI_ICON "${SRC}\horizon-breaker-2.ico"
-!define MUI_UNICON "${SRC}\horizon-breaker-2.ico"
+!define MUI_ICON "${SRC}\horizon-breaker.ico"
+!define MUI_UNICON "${SRC}\horizon-breaker.ico"
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${EXE}"
 !define MUI_FINISHPAGE_RUN_TEXT "Play ${APP} now"
@@ -62,29 +62,37 @@ FunctionEnd
 
 Section "${APP} (required)" SecMain
   SectionIn RO
+  ; the game was called Horizon Breaker 2 until 1.0: take that copy away (progress is kept)
+  ReadRegStr $0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\HorizonBreaker2" "InstallLocation"
+  ${If} $0 != ""
+  ${AndIf} ${FileExists} "$0\Uninstall.exe"
+    ExecWait '"$0\Uninstall.exe" /S _?=$0'
+    Delete "$0\Uninstall.exe"
+    RMDir "$0"
+  ${EndIf}
   SetOutPath "$INSTDIR"
   File "${SRC}\${EXE}"
-  File "${SRC}\horizon-breaker-2.ico"
+  File "${SRC}\horizon-breaker.ico"
   File "${SRC}\LICENSE.txt"
   File "${SRC}\FONT-LICENSE.txt"
   File "${SRC}\README.txt"
   ; software renderer, used only when the PC has no OpenGL driver
   SetOutPath "$INSTDIR\software"
-  File "${SRC}\software\horizon-breaker-2.exe"
+  File "${SRC}\software\horizon-breaker.exe"
   File "${SRC}\software\opengl32.dll"
   File "${SRC}\software\libgallium_wgl.dll"
   File "${SRC}\software\MESA-NOTICE.txt"
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateDirectory "$SMPROGRAMS\${APP}"
-  CreateShortcut "$SMPROGRAMS\${APP}\${APP}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\horizon-breaker-2.ico"
+  CreateShortcut "$SMPROGRAMS\${APP}\${APP}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\horizon-breaker.ico"
   CreateShortcut "$SMPROGRAMS\${APP}\Uninstall ${APP}.lnk" "$INSTDIR\Uninstall.exe"
-  WriteRegStr HKLM "Software\HorizonBreaker2" "InstallDir" "$INSTDIR"
+  WriteRegStr HKLM "Software\HorizonBreaker" "InstallDir" "$INSTDIR"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${APP}"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKLM "${UNINST_KEY}" "Publisher" "${PUBLISHER}"
   WriteRegStr HKLM "${UNINST_KEY}" "URLInfoAbout" "${URL}"
-  WriteRegStr HKLM "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\horizon-breaker-2.ico"
+  WriteRegStr HKLM "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\horizon-breaker.ico"
   WriteRegStr HKLM "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKLM "${UNINST_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKLM "${UNINST_KEY}" "NoModify" 1
@@ -93,7 +101,7 @@ Section "${APP} (required)" SecMain
 SectionEnd
 
 Section "Desktop shortcut" SecDesktop
-  CreateShortcut "$DESKTOP\${APP}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\horizon-breaker-2.ico"
+  CreateShortcut "$DESKTOP\${APP}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\horizon-breaker.ico"
 SectionEnd
 
 ; an in-game update runs this installer silently: keep the desktop as the player left it
@@ -111,11 +119,11 @@ FunctionEnd
 
 Section "Uninstall"
   Delete "$INSTDIR\${EXE}"
-  Delete "$INSTDIR\horizon-breaker-2.ico"
+  Delete "$INSTDIR\horizon-breaker.ico"
   Delete "$INSTDIR\LICENSE.txt"
   Delete "$INSTDIR\FONT-LICENSE.txt"
   Delete "$INSTDIR\README.txt"
-  Delete "$INSTDIR\software\horizon-breaker-2.exe"
+  Delete "$INSTDIR\software\horizon-breaker.exe"
   Delete "$INSTDIR\software\opengl32.dll"
   Delete "$INSTDIR\software\libgallium_wgl.dll"
   Delete "$INSTDIR\software\MESA-NOTICE.txt"
@@ -127,6 +135,6 @@ Section "Uninstall"
   RMDir "$SMPROGRAMS\${APP}"
   Delete "$DESKTOP\${APP}.lnk"
   DeleteRegKey HKLM "${UNINST_KEY}"
-  DeleteRegKey HKLM "Software\HorizonBreaker2"
-  ; progress and settings (in %APPDATA%\horizon-breaker-2) are kept
+  DeleteRegKey HKLM "Software\HorizonBreaker"
+  ; progress and settings (in %APPDATA%\horizon-breaker) are kept
 SectionEnd

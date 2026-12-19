@@ -585,7 +585,7 @@ impl App {
         let x = if tall { r.center().x } else { r.left() + (r.width() * 0.075).max(28.0 * u) };
         let al = if tall { Align2::CENTER_CENTER } else { Align2::LEFT_CENTER };
         let y = if tall { r.top() + r.height() * 0.535 } else { r.center().y - 168.0 * u };
-        for (i, (t, c)) in [("HORIZON", CREAM), ("BREAKER 2", ICE)].into_iter().enumerate() {
+        for (i, (t, c)) in [("HORIZON", CREAM), ("BREAKER", ICE)].into_iter().enumerate() {
             let at = pos2(x, y - (56.0 - 62.0 * i as f32) * u);
             let f = title_font(60.0 * u);
             spaced(&p, at + vec2(0.0, 4.0 * u), al, t, f.clone(), 5.0 * u, Color32::from_black_alpha(150));

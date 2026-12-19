@@ -1,5 +1,5 @@
 // Windows resources: the app icon and the version details shown in Explorer.
-1 ICON "horizon-breaker-2.ico"
+1 ICON "horizon-breaker.ico"
 
 1 VERSIONINFO
 FILEVERSION VER_COMMA
@@ -12,11 +12,11 @@ BEGIN
     BLOCK "040904B0"
     BEGIN
       VALUE "CompanyName", "TechyTJ"
-      VALUE "FileDescription", "Horizon Breaker 2"
+      VALUE "FileDescription", "Horizon Breaker"
       VALUE "FileVersion", VER_STR
-      VALUE "InternalName", "horizon-breaker-2"
-      VALUE "OriginalFilename", "horizon-breaker-2.exe"
-      VALUE "ProductName", "Horizon Breaker 2"
+      VALUE "InternalName", "horizon-breaker"
+      VALUE "OriginalFilename", "horizon-breaker.exe"
+      VALUE "ProductName", "Horizon Breaker"
       VALUE "ProductVersion", VER_STR
       VALUE "LegalCopyright", "MIT licence"
     END

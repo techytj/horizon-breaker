@@ -75,11 +75,19 @@ impl Save {
         } else {
             var("XDG_DATA_HOME").or_else(|| Some(var("HOME")?.join(".local/share")))?
         };
-        Some(dir.join("horizon-breaker-2").join("progress.json"))
+        Some(dir.join("horizon-breaker").join("progress.json"))
     }
 
     pub fn load() -> Save {
         let Some(p) = Self::file() else { return Save::default() };
+        // Until 1.0 the game was called Horizon Breaker 2: carry on from where it left off.
+        #[cfg(not(target_os = "android"))]
+        if !p.exists() {
+            if let Some(dir) = p.parent() {
+                let _ = std::fs::create_dir_all(dir);
+                let _ = std::fs::copy(dir.with_file_name("horizon-breaker-2").join("progress.json"), &p);
+            }
+        }
         let Ok(text) = std::fs::read_to_string(&p) else { return Save::default() };
         match serde_json::from_str::<Save>(&text) {
             Ok(mut s) => {

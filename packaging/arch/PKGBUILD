@@ -1,20 +1,22 @@
-# Packages a horizon-breaker-2 binary that was already built (see build-packages.sh).
-pkgname=horizon-breaker-2
+# Packages a horizon-breaker binary that was already built (see build-packages.sh).
+pkgname=horizon-breaker
 pkgver=@VERSION@
 pkgrel=1
 pkgdesc="Marble-shooting puzzle game: match three, stop the chain before it falls into the black hole"
 arch=('x86_64')
-url="https://github.com/techytj/horizon-breaker-2"
+url="https://github.com/techytj/horizon-breaker"
 license=('MIT' 'OFL-1.1')
 depends=('glibc' 'alsa-lib' 'libglvnd' 'libx11' 'libxi' 'libxkbcommon' 'systemd-libs')
+conflicts=('horizon-breaker-2')
+replaces=('horizon-breaker-2')
 options=('!strip' '!debug')
 source=()
 
 package() {
-  install -Dm755 "$startdir/horizon-breaker-2" "$pkgdir/usr/bin/horizon-breaker-2"
-  install -Dm644 "$startdir/horizon-breaker-2.desktop" "$pkgdir/usr/share/applications/horizon-breaker-2.desktop"
-  install -Dm644 "$startdir/horizon-breaker-2.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/horizon-breaker-2.png"
-  install -Dm644 "$startdir/README.md" "$pkgdir/usr/share/doc/horizon-breaker-2/README.md"
-  install -Dm644 "$startdir/LICENSE" "$pkgdir/usr/share/licenses/horizon-breaker-2/LICENSE"
-  install -Dm644 "$startdir/FONT-LICENSE.txt" "$pkgdir/usr/share/licenses/horizon-breaker-2/FONT-LICENSE.txt"
+  install -Dm755 "$startdir/horizon-breaker" "$pkgdir/usr/bin/horizon-breaker"
+  install -Dm644 "$startdir/horizon-breaker.desktop" "$pkgdir/usr/share/applications/horizon-breaker.desktop"
+  install -Dm644 "$startdir/horizon-breaker.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/horizon-breaker.png"
+  install -Dm644 "$startdir/README.md" "$pkgdir/usr/share/doc/horizon-breaker/README.md"
+  install -Dm644 "$startdir/LICENSE" "$pkgdir/usr/share/licenses/horizon-breaker/LICENSE"
+  install -Dm644 "$startdir/FONT-LICENSE.txt" "$pkgdir/usr/share/licenses/horizon-breaker/FONT-LICENSE.txt"
 }

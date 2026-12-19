@@ -1,6 +1,6 @@
 Software renderer (this folder)
 
-Horizon Breaker 2 needs OpenGL. On a PC whose display driver has none (often a virtual
+Horizon Breaker needs OpenGL. On a PC whose display driver has none (often a virtual
 machine, or a PC without its graphics driver installed), the game restarts itself
 from this folder, where Mesa's llvmpipe renderer draws everything on the CPU.
 It is slower than a graphics card but works anywhere. PCs with a working graphics

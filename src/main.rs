@@ -1,4 +1,4 @@
-//! Horizon Breaker 2: a marble-chain game in deep space. Run it plainly to play.
+//! Horizon Breaker: a marble-chain game in deep space. Run it plainly to play.
 //!
 //! Extra options, mostly for checking a build:
 //!   --screenshot <file.png>   draw the chosen screen, save a picture of it and exit
@@ -70,7 +70,7 @@ fn conf() -> Conf {
         (w, h) = (a.parse().unwrap_or(w), b.parse().unwrap_or(h));
     }
     Conf {
-            window_title: "Horizon Breaker 2".to_owned(),
+            window_title: "Horizon Breaker".to_owned(),
             window_width: w,
             window_height: h,
             high_dpi: true,
@@ -87,7 +87,7 @@ fn conf() -> Conf {
             platform: miniquad::conf::Platform {
                 // (reading the frame back for pictures only works on X11)
                 linux_backend: if std::env::var_os("HORIZON_BREAKER_X11").is_some() || checking() { miniquad::conf::LinuxBackend::X11Only } else { miniquad::conf::LinuxBackend::WaylandWithX11Fallback },
-                linux_wm_class: "horizon-breaker-2",
+                linux_wm_class: "horizon-breaker",
                 swap_interval: if flag("--bench") { Some(0) } else { None },
                 ..Default::default()
             },
@@ -144,7 +144,7 @@ fn draw_icon(t: &tex::Tex) {
     tex::draw_marbles_batched(t, &list);
     if wide {
         let x = w * 0.055;
-        for (i, (s, c)) in [("HORIZON", Color::new(0.92, 0.95, 1.0, 1.0)), ("BREAKER 2", Color::new(0.66, 0.91, 1.0, 1.0))].into_iter().enumerate() {
+        for (i, (s, c)) in [("HORIZON", Color::new(0.92, 0.95, 1.0, 1.0)), ("BREAKER", Color::new(0.66, 0.91, 1.0, 1.0))].into_iter().enumerate() {
             let y = h * (0.50 + 0.17 * i as f32);
             tex::text_left(t, s, vec2(x, y + h * 0.010), h * 0.152, Color::new(0.0, 0.0, 0.0, 0.7));
             tex::text_left(t, s, vec2(x, y), h * 0.152, c);
@@ -228,7 +228,7 @@ fn explain_crashes() {
             // no usable OpenGL driver: start again with the bundled software renderer
             // (Mesa llvmpipe, in the "software" folder next to the game), if it's there
             if gl && std::env::var_os("HORIZON_BREAKER_SOFTWARE").is_none() {
-                if let Some(sw) = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("software").join("horizon-breaker-2.exe"))).filter(|p| p.exists()) {
+                if let Some(sw) = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("software").join("horizon-breaker.exe"))).filter(|p| p.exists()) {
                     let started = std::process::Command::new(&sw)
                         .args(std::env::args().skip(1))
                         .env("HORIZON_BREAKER_SOFTWARE", "1")
@@ -242,11 +242,11 @@ fn explain_crashes() {
                 }
             }
             let text = if gl {
-                format!("Horizon Breaker 2 needs OpenGL graphics, which this PC's display driver doesn't provide.\n\nInstall or update the graphics driver from your PC or GPU maker (NVIDIA, AMD or Intel) and try again. Virtual machines often lack OpenGL.\n\nDetails: {}", msg)
+                format!("Horizon Breaker needs OpenGL graphics, which this PC's display driver doesn't provide.\n\nInstall or update the graphics driver from your PC or GPU maker (NVIDIA, AMD or Intel) and try again. Virtual machines often lack OpenGL.\n\nDetails: {}", msg)
             } else {
-                format!("Horizon Breaker 2 hit a problem and has to close.\n\nDetails: {}", msg)
+                format!("Horizon Breaker hit a problem and has to close.\n\nDetails: {}", msg)
             };
-            message_box("Horizon Breaker 2", &text);
+            message_box("Horizon Breaker", &text);
         }));
     }
 }
@@ -306,7 +306,7 @@ async fn play() {
     let mut app = app::App::new(&gui.ctx, assets, opts);
     let mut board = board::Board::new(tex, menu_sky());
     let mut pad = pad::Pad::new();
-    let mut awake = awake::Awake::new("horizon-breaker-2", "Horizon Breaker 2");
+    let mut awake = awake::Awake::new("horizon-breaker", "Horizon Breaker");
     let mut cursor = true;
     let (mut frames, mut show_fps, mut slow, mut fps) = (0u32, diag::setting("fps").is_some(), 0.0f32, 60.0f32);
 

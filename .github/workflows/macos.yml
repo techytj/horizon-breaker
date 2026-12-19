@@ -30,7 +30,7 @@ jobs:
       - name: Attach to the release
         run: |
           VERSION=${TAG#v}
-          DMG=dist/HorizonBreaker2-$VERSION-macOS.dmg
+          DMG=dist/HorizonBreaker-$VERSION-macOS.dmg
           # the release is published from a PC after the tag is pushed: wait for it
           for i in $(seq 1 60); do
             gh release view "$TAG" >/dev/null 2>&1 && break
@@ -44,5 +44,5 @@ jobs:
           else
             : > "$SUMS"
           fi
-          (cd dist && shasum -a 256 "HorizonBreaker2-$VERSION-macOS.dmg") >> "$SUMS"
+          (cd dist && shasum -a 256 "HorizonBreaker-$VERSION-macOS.dmg") >> "$SUMS"
           gh release upload "$TAG" "$SUMS" --clobber

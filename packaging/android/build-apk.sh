@@ -8,7 +8,7 @@
 # the Rust targets aarch64-linux-android and armv7-linux-androideabi.
 #   ANDROID_HOME   default ~/Android/Sdk          JAVA_HOME  default ~/Android/jdk
 #   HB_SIGNING     folder with release.keystore and release.pass (one line: the
-#                  password); default ../horizon-breaker-2-signing (outside the repo). Made on
+#                  password); default ../horizon-breaker-signing (outside the repo). Made on
 #                  the first run if it isn't there: keep it safe, every future update
 #                  must be signed with the same key.
 #   HB_ABIS        default "arm64-v8a armeabi-v7a" (add x86_64 for the emulator)
@@ -26,7 +26,7 @@ export PATH="$JAVA_HOME/bin:$HOME/.cargo/bin:$PATH"
 BT="$SDK/build-tools/$(ls "$SDK/build-tools" | sort -V | tail -1)"
 JAR="$SDK/platforms/android-36/android.jar"
 export ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-$SDK/ndk/$(ls "$SDK/ndk" | sort -V | tail -1)}
-SIGN=${HB_SIGNING:-$APP/../horizon-breaker-2-signing}
+SIGN=${HB_SIGNING:-$APP/../horizon-breaker-signing}
 ABIS=${HB_ABIS:-arm64-v8a armeabi-v7a}
 MQ="$APP/vendor/miniquad"
 W="$APP/target/apk"
@@ -60,7 +60,7 @@ python3 - "$APP" "$W/res" <<'EOF'
 import sys, os
 from PIL import Image, ImageDraw, ImageFont
 app, res = sys.argv[1], sys.argv[2]
-icon = Image.open(f"{app}/packaging/horizon-breaker-2.png").convert("RGBA")
+icon = Image.open(f"{app}/packaging/horizon-breaker.png").convert("RGBA")
 for d, px in [("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)]:
     os.makedirs(f"{res}/mipmap-{d}", exist_ok=True)
     icon.resize((px, px), Image.LANCZOS).save(f"{res}/mipmap-{d}/ic_launcher.png")
@@ -81,12 +81,12 @@ if [ ! -f "$SIGN/release.keystore" ]; then
   PASS=$(python3 -c "import secrets; print(''.join(secrets.choice('ACDEFHJKLMNPQRTUVWXYacdefhjkmnpqrtuvwxy3479') for _ in range(24)))")
   printf '%s\n' "$PASS" > "$SIGN/release.pass" && chmod 600 "$SIGN/release.pass"
   keytool -genkeypair -keystore "$SIGN/release.keystore" -alias horizonbreaker2 -keyalg RSA -keysize 4096 \
-    -validity 36500 -storepass "$PASS" -keypass "$PASS" -dname "CN=Horizon Breaker 2, O=TechyTJ" >/dev/null
+    -validity 36500 -storepass "$PASS" -keypass "$PASS" -dname "CN=Horizon Breaker, O=TechyTJ" >/dev/null
   echo "NEW SIGNING KEY: $SIGN/release.keystore (password in $SIGN/release.pass: $PASS)"
   echo "Back these up: every future update must be signed with the same key."
 fi
 mkdir -p dist
-OUT="dist/HorizonBreaker2-$VERSION-android-tv.apk"
+OUT="dist/HorizonBreaker-$VERSION-android-tv.apk"
 "$BT/apksigner" sign --ks "$SIGN/release.keystore" --ks-key-alias horizonbreaker2 --ks-pass "file:$SIGN/release.pass" --out "$OUT" "$W/aligned.apk"
 "$BT/apksigner" verify "$OUT"
 ls -l "$OUT"

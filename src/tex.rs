@@ -668,7 +668,7 @@ impl Loading {
             let r = sw.max(sh) * (0.75 - 0.5 * f);
             draw_circle(sw / 2.0, sh * 0.48, r, Color::new(0.05, 0.08, 0.16, 0.06));
         }
-        let title = "HORIZON BREAKER 2";
+        let title = "HORIZON BREAKER";
         let fs = (34.0 * u).round() as u16;
         let spacing = 9.0 * u;
         let widths: Vec<f32> = title.chars().map(|c| measure_text(&c.to_string(), Some(&self.font), fq(fs).0, fq(fs).1).width).collect();
