@@ -418,17 +418,11 @@ impl Board {
                 }
             }
             draw_marbles_batched(&self.tex, &list);
-            // a power rides in a steel collar with a lit rim; its icon goes on top later
+            // a power is a badge in its meteor's own colour, so it's plain what to match
             for (pw, left, p, rr, fade, colour) in powers {
-                let b = blink(left, time) * fade;
-                let c = power_color(pw);
-                glow(&self.tex, p, rr * (5.2 + 0.6 * (time * 5.0).sin()), c3(c, 0.85 * b));
-                // the meteor's own colour stays in full view around the collar
-                let m = pal(colour);
-                draw_circle_lines(p.x, p.y, rr * 0.96, 2.2 * k, Color::new(m.r, m.g, m.b, b));
-                draw_circle(p.x, p.y, rr * 0.70, Color::new(0.10, 0.13, 0.18, b));
-                draw_circle(p.x, p.y, rr * 0.60, Color::new(0.02, 0.03, 0.06, b));
-                draw_circle_lines(p.x, p.y, rr * 0.66, 1.4 * k, Color::new(0.80, 0.87, 0.95, b));
+                let (m, on) = (pal(colour), blink(left, time));
+                glow(&self.tex, p, rr * (5.4 + 0.8 * (time * 5.0).sin()), Color::new(m.r, m.g, m.b, 0.9 * on * fade));
+                crate::badge::draw_badge(&self.tex.badge, pw, colour, p, rr, fade, on);
             }
         }
     }

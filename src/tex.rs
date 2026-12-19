@@ -35,6 +35,7 @@ pub struct Tex {
     pub cannon: crate::cannontex::Cannon,
     pub hole: crate::blackhole::HoleTex,
     pub gate: crate::gate::GateTex,
+    pub badge: crate::badge::BadgeTex,
     pub pads: crate::padtex::PadTex,
     pub boss: crate::bosses::BossTex,
     pub font: Font,
@@ -244,7 +245,7 @@ pub(crate) fn render<F: Fn(f32, f32) -> Vec4 + Sync>(n: u16, f: F) -> Image {
 
 
 /// 3D cellular noise: distance to the nearest and second-nearest feature point.
-fn worley(p: Vec3, seed: i32) -> (f32, f32) {
+pub(crate) fn worley(p: Vec3, seed: i32) -> (f32, f32) {
     let c = p.floor();
     let (mut f1, mut f2) = (9.0f32, 9.0f32);
     for dz in -1..=1 {
@@ -601,6 +602,7 @@ pub async fn make_textures(load: &mut Loading) -> Tex {
     let cannon = crate::cannontex::make_cannon();
     let hole = crate::blackhole::make_hole();
     let gate = crate::gate::make_gate();
+    let badge = crate::badge::make_badges();
     load.show(0.62).await;
     let pads = crate::padtex::make_pads();
     let boss = crate::bosses::make_boss_textures();
@@ -628,6 +630,7 @@ pub async fn make_textures(load: &mut Loading) -> Tex {
         cannon,
         hole,
         gate,
+        badge,
         pads,
         boss,
         font,

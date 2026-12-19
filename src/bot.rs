@@ -181,7 +181,15 @@ fn invariants(g: &Game) -> Result<(), String> {
     if g.phase == Phase::Play && !g.ammo_ok() {
         return Err(format!("the cannon holds a colour that isn't on the track at {:.1}s", g.time));
     }
-    for t in &g.tracks {
+    for (ti, t) in g.tracks.iter().enumerate() {
+        if !g.spawning && g.phase == Phase::Play {
+            if g.gate_ice.get(ti).map_or(true, |i| *i == 0.0) {
+                return Err(format!("the bar is full but a gate is still open at {:.1}s", g.time));
+            }
+            if t.balls.first().is_some_and(|b| b.s < -1.0) {
+                return Err(format!("a marble is inside a frozen gate at {:.1}s", g.time));
+            }
+        }
         for w in t.balls.windows(2) {
             let need = D * (w[0].grow + w[1].grow) * 0.5;
             if w[1].s - w[0].s < need - 0.6 {

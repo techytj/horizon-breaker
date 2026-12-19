@@ -14,6 +14,7 @@ mod app;
 mod art;
 mod audio;
 mod awake;
+mod badge;
 mod bench;
 mod blackhole;
 mod board;
@@ -152,7 +153,7 @@ fn draw_icon(t: &tex::Tex) {
 }
 
 /// Pictures of the meteors, bosses and cannon for the menus.
-fn pictures(gui: &mut gui::Gui, t: &tex::Tex) -> (Vec<view::Pic>, Vec<view::Pic>, [view::Pic; 2]) {
+fn pictures(gui: &mut gui::Gui, t: &tex::Tex) -> (Vec<view::Pic>, Vec<view::Pic>, [view::Pic; 2], Vec<view::Pic>) {
     // (the meteors, then the same in glass)
     let big = (0..12)
         .map(|i| {
@@ -186,7 +187,8 @@ fn pictures(gui: &mut gui::Gui, t: &tex::Tex) -> (Vec<view::Pic>, Vec<view::Pic>
     };
     let guns = [false, true].map(&mut gun);
     t.glass.set(false);
-    (big, bosses, guns)
+    let badges = t.badge.base.iter().chain(&t.badge.emblem).enumerate().map(|(i, x)| gui.picture(40 + i as u64, x.clone())).collect();
+    (big, bosses, guns, badges)
 }
 
 /// Android: miniquad's activity calls this when the app starts.
@@ -295,8 +297,8 @@ async fn play() {
     }
     let mut gui = gui::Gui::new();
     app::fonts(&gui.ctx);
-    let (big, bosses, gun) = pictures(&mut gui, &tex);
-    let assets = view::Assets::new(&gui.ctx, big, bosses, gun);
+    let (big, bosses, gun, badges) = pictures(&mut gui, &tex);
+    let assets = view::Assets::new(&gui.ctx, big, bosses, gun, badges);
     let shot = arg("--screenshot");
     let tour = arg("--tour").and_then(|f| std::fs::read_to_string(f).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default();
     let opts = app::Opts { shot: shot.clone(), scene: arg("--scene"), demo: arg("--demo").and_then(|s| s.parse().ok()).unwrap_or(0.0), unlock: flag("--unlock") || quiet, bench: benching(), tour };

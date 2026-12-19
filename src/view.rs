@@ -1,10 +1,10 @@
 //! Effects that follow the game's events, and what the interface draws over the board.
 use crate::art::{self, fade, hex, mix, smooth, C3, MARBLE, THEME};
 use crate::game::{Ev, Game, Hex, Load, Phase, Power};
-use crate::path::{D, H, W};
+use crate::path::{H, W};
 use crate::rng::Rng;
 use egui::{
-    self, epaint::Vertex, pos2, vec2, Align2, Color32, FontFamily, FontId, Mesh, Painter, Pos2, Rect, Shape, Stroke, TextureHandle, TextureId, TextureOptions, Vec2,
+    self, epaint::Vertex, pos2, vec2, Align2, Color32, FontFamily, FontId, Mesh, Painter, Pos2, Rect, Shape, TextureHandle, TextureId, TextureOptions, Vec2,
 };
 use std::f32::consts::TAU;
 
@@ -38,14 +38,16 @@ pub struct Assets {
     pub big: Vec<Pic>,
     pub bosses: Vec<Pic>,
     pub cannon: [Pic; 2],
+    /// Power marbles: a bezel in each colour, then an emblem for each of `Power::ALL`.
+    pub badges: Vec<Pic>,
     /// Show glass marbles (the second half of `big`, the second cannon), not meteors.
     pub glass: bool,
 }
 
 impl Assets {
-    pub fn new(ctx: &egui::Context, big: Vec<Pic>, bosses: Vec<Pic>, cannon: [Pic; 2]) -> Assets {
+    pub fn new(ctx: &egui::Context, big: Vec<Pic>, bosses: Vec<Pic>, cannon: [Pic; 2], badges: Vec<Pic>) -> Assets {
         let t = |n: &str, im| ctx.load_texture(n, im, TextureOptions::LINEAR);
-        Assets { glow: t("glow", art::glow_sprite()), star: t("star", art::star_sprite()), big, bosses, cannon, glass: false }
+        Assets { glow: t("glow", art::glow_sprite()), star: t("star", art::star_sprite()), big, bosses, cannon, badges, glass: false }
     }
 }
 
@@ -65,6 +67,14 @@ pub fn sprite(p: &Painter, t: TextureId, c: Pos2, r: f32, angle: f32, tint: Colo
     let mut m = Mesh::with_texture(t);
     quad(&mut m, c, vec2(r, r), angle, FULL, tint);
     p.add(Shape::mesh(m));
+}
+
+/// A power marble of radius `r`, as it looks on the track (badge.rs).
+pub fn badge(p: &Painter, a: &Assets, pw: Power, colour: usize, c: Pos2, r: f32) {
+    let colours = a.badges.len() - Power::ALL.len();
+    let i = colours + Power::ALL.iter().position(|x| *x == pw).unwrap_or(0);
+    sprite(p, a.badges[colour].id(), c, crate::badge::BADGE * r, 0.0, Color32::WHITE);
+    sprite(p, a.badges[i].id(), c, crate::badge::EMBLEM * r, 0.0, Color32::WHITE);
 }
 
 /// A meteor (or glass marble) of one colour, `r` across its rock (its glow reaches further).
@@ -324,75 +334,11 @@ pub fn load_color(l: Load) -> C3 {
     }
 }
 
-/// Small line icon for a power.
-pub fn power_icon(p: &Painter, pw: Power, c: Pos2, r: f32, color: Color32) {
-    let s = Stroke::new((r * 0.20).max(1.2), color);
-    let at = |x: f32, y: f32| c + vec2(x, y) * r;
-    let line = |v: Vec<Pos2>| {
-        p.add(Shape::line(v, s));
-    };
-    match pw {
-        Power::Bomb => {
-            p.circle_filled(c, r * 0.36, color);
-            for k in 0..8 {
-                let d = Vec2::angled(k as f32 * TAU / 8.0);
-                p.line_segment([c + d * r * 0.55, c + d * r * if k % 2 == 0 { 1.0 } else { 0.8 }], s);
-            }
-        }
-        Power::Slow => {
-            line(vec![at(-0.6, -0.85), at(0.6, -0.85), at(-0.6, 0.85), at(0.6, 0.85), at(-0.6, -0.85)]);
-        }
-        Power::Reverse => {
-            for x in [-0.15, 0.6] {
-                line(vec![at(x, -0.7), at(x - 0.65, 0.0), at(x, 0.7)]);
-            }
-        }
-        Power::Aim => {
-            p.circle_stroke(c, r * 0.6, s);
-            for (x, y) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
-                p.line_segment([at(x, y), at(x * 0.35, y * 0.35)], s);
-            }
-        }
-        Power::Cannon => {
-            p.circle_stroke(c, r * 0.85, s);
-            p.circle_filled(c, r * 0.42, color);
-        }
-        Power::Laser => {
-            line(vec![at(-0.85, 0.85), at(0.5, -0.5)]);
-            for k in 0..4 {
-                let d = Vec2::angled(k as f32 * TAU / 4.0);
-                p.line_segment([at(0.55, -0.55) + d * r * 0.12, at(0.55, -0.55) + d * r * 0.45], s);
-            }
-        }
-        Power::Lightning => {
-            line(vec![at(0.3, -1.0), at(-0.4, 0.1), at(0.3, -0.05), at(-0.3, 1.0)]);
-        }
-        Power::Double => {
-            p.text(c, Align2::CENTER_CENTER, "x2", strong(r * 1.35), color);
-        }
-    }
-}
-
 /// The parts of a running level drawn by the interface, over the board (board.rs):
-/// the marks on marbles, and the words that float up.
-pub fn draw(p: &Painter, v: &View, g: &Game, fx: &Fx) {
-    let (time, k) = (fx.clock, v.scale);
+/// the words that float up.
+pub fn draw(p: &Painter, v: &View, fx: &Fx) {
+    let k = v.scale;
     let v = &v.shaken(fx);
-    for t in &g.tracks {
-        for q in &t.balls {
-            let open = t.path.openness(q.s);
-            let Some((pw, left)) = q.power else { continue };
-            if open < 0.6 || q.s < D * 0.4 {
-                continue;
-            }
-            let mut at = t.path.at(q.s);
-            if q.grow < 1.0 {
-                at = q.from + (at - q.from) * smooth(0.0, 1.0, q.grow);
-            }
-            let at = v.to(at);
-            power_icon(p, pw, at, 6.4 * k, fade(mix(power_color(pw), [1.0; 3], 0.6), blink(left, time)));
-        }
-    }
     for n in &fx.notes {
         let u = n.t / n.life;
         let f = smooth(0.0, 0.08, u) * smooth(1.0, 0.65, u);

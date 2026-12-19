@@ -111,7 +111,7 @@ pub struct Level {
     pub speed: f32,
     /// Points needed before no more marbles roll in.
     pub target: u32,
-    /// Chance the next marble repeats the last colour.
+    /// Chance the next marble is the same colour as the last.
     pub repeat: f32,
     /// Seconds for the swift star.
     pub par: f32,
@@ -145,7 +145,10 @@ impl Level {
             speed = 34.0 + 12.0 * t;
         }
         let target = (1000.0 + 2300.0 * t) as u32 / 50 * 50;
-        let repeat = 0.56 - 0.12 * t;
+        // Short strings early on, where four colours already make matches easy; later
+        // tracks have more colours. Bosses need longer ones: shots at them come through
+        // gaps. (Tuned with --selftest: much lower and late tracks or bosses can't be won.)
+        let repeat = if boss { 0.67 } else { 0.42 + 0.18 * t };
         let length: f32 = paths.iter().map(|p| p.len()).sum();
         let par = if boss { 45.0 + 75.0 * t } else { 45.0 + 70.0 * t }.round();
         let mut r = Rng::new(seed + 77);

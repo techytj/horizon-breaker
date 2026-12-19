@@ -241,6 +241,13 @@ impl App {
                         }
                         p.fx.step(DT, &p.game);
                     }
+                    // (HB_POWERS=n puts every power on the track, for pictures)
+                    if let Some(n) = crate::diag::setting("powers").and_then(|s| s.parse::<usize>().ok()) {
+                        let balls = p.game.tracks.iter_mut().flat_map(|t| &mut t.balls);
+                        for (i, b) in balls.skip(n).step_by(2).enumerate() {
+                            b.power = Some((Power::ALL[i % Power::ALL.len()], 14.0));
+                        }
+                    }
                     p.paused = k == "pause";
                 }
             }
@@ -1195,10 +1202,11 @@ impl App {
                 let o = inner.min + vec2((i % cols) as f32 * cell.x, (i / cols) as f32 * cell.y);
                 let c = view::power_color(pw);
                 let m = o + vec2(26.0 * u, cell.y / 2.0);
-                sprite(&p, self.a.glow.id(), m, 40.0 * u, 0.0, light(c, 0.6));
-                view::meteor(&p, &self.a, i % 5, m, 20.0 * u, Color32::WHITE);
-                p.circle_filled(m, 13.0 * u, Color32::from_black_alpha(150));
-                view::power_icon(&p, pw, m, 9.5 * u, col(mix(c, [1.0; 3], 0.5)));
+                // the same badge as on the track (badge.rs)
+                let (cr, cg, cb) = crate::level::PALETTE[i % 5];
+                let e = [cr, cg, cb].map(|v| v as f32 / 255.0);
+                sprite(&p, self.a.glow.id(), m, 40.0 * u, 0.0, light(e, 0.6));
+                view::badge(&p, &self.a, pw, i % 5, m, 19.0 * u);
                 let x = o.x + 58.0 * u;
                 let g = p.layout(pw.about().into(), body(14.0 * u), col(CREAM), cell.x - 72.0 * u);
                 let top = m.y - (g.size().y + 22.0 * u) / 2.0;
@@ -1303,7 +1311,7 @@ impl App {
             p = self.play.take().unwrap();
         }
 
-        view::draw(&ui.painter().with_clip_rect(r), &v, &p.game, &p.fx);
+        view::draw(&ui.painter().with_clip_rect(r), &v, &p.fx);
         self.hud(ui, hud, &p, tall);
         if !over && !p.paused {
             let res = ui.interact(pause_r, ui.scope_id().with("pause"), Sense::click());

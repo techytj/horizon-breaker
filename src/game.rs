@@ -51,6 +51,9 @@ impl Power {
 /// How far along the track a marble is fully clear of the gate it rolls out of.
 const OUT: f32 = D * 1.5;
 
+/// The most marbles of one colour that roll out in a row.
+const RUN: u32 = 4;
+
 #[derive(Clone)]
 pub struct Ball {
     pub s: f32,
@@ -78,6 +81,8 @@ pub struct Track {
     pub rushed: bool,
     pub knock: f32,
     last_c: u8,
+    /// How many of that colour have come out in a row.
+    run: u32,
 }
 
 impl Track {
@@ -267,7 +272,7 @@ impl Game {
         let tracks: Vec<Track> = level
             .paths
             .iter()
-            .map(|p| Track { path: p.clone(), balls: vec![], rushed: false, knock: 0.0, last_c: 0 })
+            .map(|p| Track { path: p.clone(), balls: vec![], rushed: false, knock: 0.0, last_c: 0 , run: 0})
             .collect();
         let boss = match level.id {
             LevelId::Boss(k) => Some(Boss {
@@ -734,7 +739,6 @@ impl Game {
             *t = (*t - DT).max(0.0);
         }
         self.recoil = (self.recoil - DT * 6.0).max(0.0);
-        self.step_ice();
         match self.phase {
             Phase::Intro => {
                 self.step_chains();
@@ -770,6 +774,7 @@ impl Game {
             Phase::Losing => self.step_losing(),
             Phase::Won | Phase::Lost => {}
         }
+        self.step_ice();
     }
 
     /// Never leave the player holding a colour with nothing to match: swap it for one
@@ -793,7 +798,7 @@ impl Game {
         for ti in 0..self.tracks.len() {
             self.spawn(ti);
             let slow = if self.slow > 0.0 { 0.36 } else { 1.0 };
-            let (speed, reverse) = (self.speed, self.reverse > 0.0);
+            let (speed, reverse, frozen) = (self.speed, self.reverse > 0.0, !self.spawning);
             let t = &mut self.tracks[ti];
             if t.balls.is_empty() {
                 t.rushed = false;
@@ -803,6 +808,7 @@ impl Game {
             if f > 0.27 {
                 t.rushed = true;
             }
+            let rear = t.balls[0].s;
             let mut v = speed * slow;
             if !t.rushed {
                 v = speed.max(45.0) * (2.0 + 9.0 * (1.0 - f / 0.27).max(0.0));
@@ -828,6 +834,11 @@ impl Game {
                 let d = t.knock * DT;
                 t.balls[..i].iter_mut().for_each(|b| b.s -= d);
                 t.knock = (t.knock - 420.0 * DT).max(0.0);
+            }
+            // Nothing is pushed back into a frozen gate: the chain bunches up in front of it.
+            if frozen {
+                let b = &mut t.balls[0];
+                b.s = b.s.max(OUT.min(rear + 160.0 * DT));
             }
             // Sections whose ends share a colour are drawn back together.
             let n = t.balls.len();
@@ -909,10 +920,19 @@ impl Game {
         while self.tracks[ti].balls.first().map_or(true, |b| b.s >= 0.0) {
             let t = &self.tracks[ti];
             let s = t.balls.first().map_or(-1.0, |b| b.s - D);
-            let c = if self.rng.chance(self.level.repeat) { t.last_c } else { self.rng.int(0, self.colors as i32 - 1) as u8 };
-            let c = c.min(self.colors as u8 - 1);
+            let (last, run, n) = (t.last_c.min(self.colors as u8 - 1), t.run, self.colors as i32);
+            // the same colour again, or any of the others; never more than RUN in a row
+            let again = self.level.repeat;
+            let c = if run == 0 {
+                self.rng.int(0, n - 1) as u8
+            } else if run < RUN && self.rng.chance(again) {
+                last
+            } else {
+                (last + self.rng.int(1, n - 1) as u8) % n as u8
+            };
             let spin = self.rng.range(0.0, 100.0);
             let t = &mut self.tracks[ti];
+            t.run = if c == last { run + 1 } else { 1 };
             t.last_c = c;
             t.balls.insert(0, Ball { s, c, power: None, grow: 1.0, from: Pos2::ZERO, combo: 0, pull: 0.0, spin, gap_bonus: 0, fired: false, settled: false });
         }
@@ -1095,14 +1115,18 @@ impl Game {
         }
     }
 
-    /// The gate freezes over once its last marble is out, the black hole once the track is clear.
+    /// The gate freezes over the moment the bar is full, with any marbles still inside it;
+    /// the black hole once the track is clear.
     fn step_ice(&mut self) {
         self.gate_ice.resize(self.tracks.len(), 0.0);
         self.hole_ice.resize(self.tracks.len(), 0.0);
         for ti in 0..self.tracks.len() {
-            let t = &self.tracks[ti];
             let clear = matches!(self.phase, Phase::Sweep | Phase::Won);
-            let shut = !self.spawning && self.phase != Phase::Losing && t.balls.first().map_or(true, |b| b.s > OUT);
+            let shut = !self.spawning && self.phase != Phase::Losing;
+            if shut && self.gate_ice[ti] == 0.0 {
+                self.tracks[ti].balls.retain(|b| b.s >= D);
+            }
+            let t = &self.tracks[ti];
             let swept = clear && if self.boss.is_some() { self.phase_t > 0.5 } else { self.sweep.get(ti).is_some_and(|s| *s >= t.path.len()) };
             let ends = [t.path.at(0.0), t.path.at(t.path.len())];
             for (ice, now, p) in [(&mut self.gate_ice[ti], shut, ends[0]), (&mut self.hole_ice[ti], swept, ends[1])] {
