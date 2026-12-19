@@ -16,6 +16,8 @@ pub enum Msg {
     Boss(bool),
     Danger(f32),
     Volume { music: f32, sfx: f32 },
+    /// Marbles are glass (or meteors): which sounds they make.
+    Glass(bool),
 }
 
 #[derive(Default)]
@@ -25,6 +27,7 @@ struct Post {
     boss: bool,
     music: f32,
     sfx: f32,
+    glass: bool,
 }
 
 #[derive(Default)]
@@ -37,6 +40,7 @@ impl Audio {
             Msg::Scene => (p.danger, p.boss) = (0.0, false),
             Msg::Boss(b) => p.boss = b,
             Msg::Danger(d) => p.danger = d,
+            Msg::Glass(g) => p.glass = g,
             Msg::Volume { music, sfx } => (p.music, p.sfx) = (music, sfx),
         }
     }
@@ -260,10 +264,14 @@ impl Player {
                 Sfx::Swap => self.fx(&self.swap, vol * 0.7),
                 Sfx::Click => {
                     self.clack_i = (self.clack_i + 1 + macroquad::rand::gen_range(0, 2)) % self.rock_clacks.len();
-                    self.fx(&self.rock_clacks[self.clack_i], vol * 1.2);
+                    if p.glass {
+                        self.fx(&self.clacks[self.clack_i % self.clacks.len()], vol);
+                    } else {
+                        self.fx(&self.rock_clacks[self.clack_i], vol * 1.2);
+                    }
                 }
                 Sfx::Pop => {
-                    self.fx(&self.rock_pops[step.min(4)], vol * 0.95);
+                    self.fx(&if p.glass { &self.pops } else { &self.rock_pops }[step.min(4)], vol * 0.95);
                     if step >= 1 {
                         self.fx(&self.chain_tones[step - 1], 0.55);
                     }

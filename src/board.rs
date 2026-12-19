@@ -281,13 +281,19 @@ impl Board {
         if !skip("balls") {
             self.chain(v, g, time);
         }
-        for t in &self.tracks {
+        for (ti, t) in self.tracks.iter().enumerate() {
             if !skip("gate") {
                 crate::gate::draw_gate(&tex.gate, &tex.glow, art(t.lane.at(0.0)), sc, time);
+                if let Some(&ice) = g.gate_ice.get(ti).filter(|t| **t > 0.0) {
+                    crate::gate::draw_ice(&tex.gate, &tex.glow, art(t.lane.at(0.0)), sc, time, ice);
+                }
             }
             if !skip("horizon") {
                 let p = art(t.lane.at(t.lane.len));
                 crate::blackhole::draw_horizon(&tex.hole, &tex.glow, p, sc, time, danger);
+                if let Some(&ice) = g.hole_ice.get(ti).filter(|t| **t > 0.0) {
+                    crate::gate::draw_ice(&tex.gate, &tex.glow, p, sc * 1.15, time, ice);
+                }
             }
         }
         if danger > 0.02 {

@@ -6,7 +6,7 @@ use crate::rng::Rng;
 use egui::{
     self, epaint::Vertex, pos2, vec2, Align2, Color32, FontFamily, FontId, Mesh, Painter, Pos2, Rect, Shape, Stroke, TextureHandle, TextureId, TextureOptions, Vec2,
 };
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::TAU;
 
 /// Titles and highlights: pale ice. Body text: cool white.
 pub const ICE: C3 = hex(0xA8E8FF);
@@ -37,13 +37,15 @@ pub struct Assets {
     pub star: TextureHandle,
     pub big: Vec<Pic>,
     pub bosses: Vec<Pic>,
-    pub cannon: Pic,
+    pub cannon: [Pic; 2],
+    /// Show glass marbles (the second half of `big`, the second cannon), not meteors.
+    pub glass: bool,
 }
 
 impl Assets {
-    pub fn new(ctx: &egui::Context, big: Vec<Pic>, bosses: Vec<Pic>, cannon: Pic) -> Assets {
+    pub fn new(ctx: &egui::Context, big: Vec<Pic>, bosses: Vec<Pic>, cannon: [Pic; 2]) -> Assets {
         let t = |n: &str, im| ctx.load_texture(n, im, TextureOptions::LINEAR);
-        Assets { glow: t("glow", art::glow_sprite()), star: t("star", art::star_sprite()), big, bosses, cannon }
+        Assets { glow: t("glow", art::glow_sprite()), star: t("star", art::star_sprite()), big, bosses, cannon, glass: false }
     }
 }
 
@@ -65,9 +67,9 @@ pub fn sprite(p: &Painter, t: TextureId, c: Pos2, r: f32, angle: f32, tint: Colo
     p.add(Shape::mesh(m));
 }
 
-/// A meteor of one colour, `r` across its rock (its glow reaches further).
+/// A meteor (or glass marble) of one colour, `r` across its rock (its glow reaches further).
 pub fn meteor(p: &Painter, a: &Assets, k: usize, c: Pos2, r: f32, tint: Color32) {
-    sprite(p, a.big[k].id(), c, r * 1.92, 0.0, tint);
+    sprite(p, a.big[k + if a.glass { a.big.len() / 2 } else { 0 }].id(), c, r * 1.92, 0.0, tint);
 }
 
 /// Maps the 800 x 600 playfield onto the window.
@@ -217,6 +219,7 @@ impl Fx {
                 self.bit(p, Vec2::ZERO, 0.7, 26.0, 4.0, th.glow, Kind::Glow);
                 self.burst(p, 4, 110.0, th.glow, 5.0);
             }
+            Ev::Frozen(p) => self.burst(p, 8, 130.0, ICE, 3.5),
             Ev::Insert(p) => self.burst(p, 3, 80.0, CREAM, 3.0),
             Ev::Clack(p) => self.burst(p, 5, 120.0, ICE, 3.5),
             Ev::BossHit(p, pts) => {
@@ -370,50 +373,16 @@ pub fn power_icon(p: &Painter, pw: Power, c: Pos2, r: f32, color: Color32) {
     }
 }
 
-/// A distinct shape for each marble colour, for anyone who finds the colours hard to tell apart.
-pub fn symbol(p: &Painter, c: u8, at: Pos2, r: f32) {
-    let (ink, edge) = (Color32::from_white_alpha(245), Color32::from_black_alpha(190));
-    let poly = |n: usize, turn: f32, inner: f32| -> Vec<Pos2> {
-        let m = if inner > 0.0 { n * 2 } else { n };
-        (0..m)
-            .map(|i| {
-                let k = if inner > 0.0 && i % 2 == 1 { inner } else { 1.0 };
-                at + Vec2::angled(i as f32 * TAU / m as f32 + turn) * r * k
-            })
-            .collect()
-    };
-    let draw = |v: Vec<Pos2>| {
-        p.add(Shape::closed_line(v.clone(), Stroke::new(r * 0.62, edge)));
-        p.add(Shape::closed_line(v, Stroke::new(r * 0.32, ink)));
-    };
-    match c {
-        0 => draw(poly(20, 0.0, 0.0)),
-        1 => draw(poly(3, -PI / 2.0, 0.0)),
-        2 => draw(poly(4, PI / 4.0, 0.0)),
-        3 => {
-            for s in [(r * 0.62, edge), (r * 0.32, ink)] {
-                p.line_segment([at - vec2(r, 0.0), at + vec2(r, 0.0)], Stroke::new(s.0, s.1));
-                p.line_segment([at - vec2(0.0, r), at + vec2(0.0, r)], Stroke::new(s.0, s.1));
-            }
-        }
-        4 => draw(poly(5, -PI / 2.0, 0.45)),
-        _ => {
-            for s in [(r * 0.62, edge), (r * 0.32, ink)] {
-                p.line_segment([at - vec2(r, 0.0), at + vec2(r, 0.0)], Stroke::new(s.0, s.1));
-            }
-        }
-    }
-}
-
 /// The parts of a running level drawn by the interface, over the board (board.rs):
 /// the marks on marbles, and the words that float up.
-pub fn draw(p: &Painter, v: &View, g: &Game, fx: &Fx, symbols: bool) {
+pub fn draw(p: &Painter, v: &View, g: &Game, fx: &Fx) {
     let (time, k) = (fx.clock, v.scale);
     let v = &v.shaken(fx);
     for t in &g.tracks {
         for q in &t.balls {
             let open = t.path.openness(q.s);
-            if open < 0.6 || (q.power.is_none() && !symbols) || q.s < D * 0.4 {
+            let Some((pw, left)) = q.power else { continue };
+            if open < 0.6 || q.s < D * 0.4 {
                 continue;
             }
             let mut at = t.path.at(q.s);
@@ -421,16 +390,8 @@ pub fn draw(p: &Painter, v: &View, g: &Game, fx: &Fx, symbols: bool) {
                 at = q.from + (at - q.from) * smooth(0.0, 1.0, q.grow);
             }
             let at = v.to(at);
-            match q.power {
-                Some((pw, left)) => power_icon(p, pw, at, 6.4 * k, fade(mix(power_color(pw), [1.0; 3], 0.6), blink(left, time))),
-                None => symbol(p, q.c, at, 6.0 * k),
-            }
+            power_icon(p, pw, at, 6.4 * k, fade(mix(power_color(pw), [1.0; 3], 0.6), blink(left, time)));
         }
-    }
-    if symbols && g.load == Load::Marble {
-        let d = g.dir * (crate::board::MUZZLE - crate::board::kick(g) * 7.0);
-        symbol(p, g.cur, v.to(g.pos + d), 6.0 * k);
-        symbol(p, g.next, v.to(g.pos + g.dir * crate::board::SLOT), 4.0 * k);
     }
     for n in &fx.notes {
         let u = n.t / n.life;

@@ -174,6 +174,8 @@ pub enum Phase {
 
 #[derive(Clone, Copy, Debug)]
 pub enum Ev {
+    /// A gate or a black hole froze shut.
+    Frozen(Pos2),
     Fire(Load),
     Swap,
     Insert(Pos2),
@@ -232,6 +234,10 @@ pub struct Game {
     pub bar: u32,
     pub target: u32,
     pub spawning: bool,
+    /// For each track, the seconds since its gate froze shut (no more marbles to come)
+    /// and since its black hole did (track cleared); 0 while they're open.
+    pub gate_ice: Vec<f32>,
+    pub hole_ice: Vec<f32>,
     pub stage: u32,
     pub colors: usize,
     pub speed: f32,
@@ -308,6 +314,8 @@ impl Game {
             score: 0,
             bar: 0,
             spawning: true,
+            gate_ice: vec![],
+            hole_ice: vec![],
             stage: 1,
             slow: 0.0,
             reverse: 0.0,
@@ -726,6 +734,7 @@ impl Game {
             *t = (*t - DT).max(0.0);
         }
         self.recoil = (self.recoil - DT * 6.0).max(0.0);
+        self.step_ice();
         match self.phase {
             Phase::Intro => {
                 self.step_chains();
@@ -1086,6 +1095,27 @@ impl Game {
         }
     }
 
+    /// The gate freezes over once its last marble is out, the black hole once the track is clear.
+    fn step_ice(&mut self) {
+        self.gate_ice.resize(self.tracks.len(), 0.0);
+        self.hole_ice.resize(self.tracks.len(), 0.0);
+        for ti in 0..self.tracks.len() {
+            let t = &self.tracks[ti];
+            let clear = matches!(self.phase, Phase::Sweep | Phase::Won);
+            let shut = !self.spawning && self.phase != Phase::Losing && t.balls.first().map_or(true, |b| b.s > OUT);
+            let swept = clear && if self.boss.is_some() { self.phase_t > 0.5 } else { self.sweep.get(ti).is_some_and(|s| *s >= t.path.len()) };
+            let ends = [t.path.at(0.0), t.path.at(t.path.len())];
+            for (ice, now, p) in [(&mut self.gate_ice[ti], shut, ends[0]), (&mut self.hole_ice[ti], swept, ends[1])] {
+                if *ice > 0.0 {
+                    *ice += DT;
+                } else if now {
+                    *ice = DT;
+                    self.events.push(Ev::Frozen(p));
+                }
+            }
+        }
+    }
+
     fn step_sweep(&mut self) {
         if self.boss.is_some() {
             if self.phase_t > 2.2 {
@@ -1109,7 +1139,8 @@ impl Game {
                 }
             }
         }
-        if !busy && self.phase_t > 1.6 {
+        // (a moment to see the black hole freeze over)
+        if !busy && self.phase_t > 1.6 && self.hole_ice.iter().all(|t| *t > 1.1) {
             self.set(Phase::Won);
             self.events.push(Ev::Won);
         }

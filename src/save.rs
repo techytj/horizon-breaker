@@ -31,7 +31,8 @@ pub struct Save {
     pub trial_best: Vec<f32>,
     pub music: f32,
     pub sfx: f32,
-    pub symbols: bool,
+    /// The original glass marbles instead of meteors.
+    pub glass: bool,
     pub calm: bool,
     pub fullscreen: bool,
     pub seen_help: bool,
@@ -53,7 +54,7 @@ impl Default for Save {
             trial_best: vec![0.0; STOPS],
             music: 0.6,
             sfx: 0.8,
-            symbols: false,
+            glass: false,
             calm: false,
             fullscreen: false,
             seen_help: false,

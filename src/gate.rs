@@ -10,6 +10,10 @@ pub struct GateTex {
     pub neb: Texture2D,
     /// Fine radial corona rays around the portal.
     pub corona: Texture2D,
+    /// Sealed gate: a snowflake of ice frozen over the portal.
+    pub ice: Texture2D,
+    /// Frost that creeps in from the rim as the gate freezes.
+    pub frost: Texture2D,
 }
 
 /// Ember colours shared with the rails.
@@ -37,6 +41,124 @@ fn cold(t: f32) -> Vec3 {
     stops[stops.len() - 1].1
 }
 
+
+/// Ice block texture half-size and how long the gate takes to freeze, in gate units / s.
+const ICE_HALF: f32 = 46.0;
+const FREEZE_TIME: f32 = 0.9;
+
+fn hash2(x: f32, y: f32) -> f32 {
+    ((x * 127.1 + y * 311.7).sin() * 43758.545).fract().abs()
+}
+
+fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Signed distance to the snowflake's outline (negative inside), texture units: six
+/// tapered arms, each with three pairs of side branches at 60 degrees, round a hexagonal
+/// plate. Also returns the folded point, so shading can follow each arm.
+fn flake(x: f32, y: f32) -> (f32, Vec2) {
+    use std::f32::consts::PI;
+    let r = (x * x + y * y).sqrt();
+    let mut a = y.atan2(x).rem_euclid(PI / 3.0);
+    if a > PI / 6.0 {
+        a = PI / 3.0 - a;
+    }
+    let p = vec2(r * a.cos(), r * a.sin());
+    let seg = |a: Vec2, b: Vec2, w0: f32, w1: f32| {
+        let ab = b - a;
+        let t = ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0);
+        (p - (a + ab * t)).length() - (w0 + (w1 - w0) * t)
+    };
+    // main arm, tapering to a point
+    let mut d = seg(Vec2::ZERO, vec2(0.95, 0.0), 0.11, 0.02);
+    let dir = vec2(0.5, 0.866);
+    for (x0, len, w) in [(0.4, 0.3, 0.07), (0.62, 0.23, 0.06), (0.8, 0.13, 0.045)] {
+        d = d.min(seg(vec2(x0, 0.0), vec2(x0, 0.0) + dir * len, w, 0.018));
+    }
+    // hexagonal centre plate (corners on the arms)
+    d = d.min(r * (PI / 6.0 - a).cos() - 0.3);
+    (d, p)
+}
+
+/// Height of the flake's surface: bevelled edges, a crest down each arm and branch, and
+/// an engraved inner hexagon on the plate.
+fn flake_height(x: f32, y: f32) -> f32 {
+    use std::f32::consts::PI;
+    let (d, p) = flake(x, y);
+    if d > 0.0 {
+        return 0.0;
+    }
+    let mut h = smooth(0.0, 0.05, -d);
+    let crest = (1.0 - smooth(0.0, 0.03, p.y)) * smooth(0.12, 0.25, p.x);
+    h += 0.35 * crest;
+    let r = p.length();
+    let a = p.y.atan2(p.x);
+    let hex = r * (PI / 6.0 - a).cos();
+    h -= 0.3 * (1.0 - smooth(0.0, 0.012, (hex - 0.18).abs()));
+    h
+}
+
+/// A snowflake of clear ice: translucent blue body, frosted white at its edges, crested
+/// arms that catch the top-left light, a few fine cracks and a dusting of rime.
+fn make_ice() -> Image {
+    let light = Vec3::new(-0.45, -0.6, 0.66).normalize();
+    let half = (light + Vec3::Z).normalize();
+    render(256, move |x, y| {
+        let (d, p) = flake(x, y);
+        if d > 0.0 {
+            return Vec4::ZERO;
+        }
+        let inset = -d;
+        let e = 1.5 / 256.0;
+        let hx = (flake_height(x + e, y) - flake_height(x - e, y)) / (2.0 * e);
+        let hy = (flake_height(x, y + e) - flake_height(x, y - e)) / (2.0 * e);
+        let n = Vec3::new(-hx * 0.05, -hy * 0.05, 1.0).normalize();
+        let diff = n.dot(light).max(0.0);
+        let spec = n.dot(half).max(0.0).powf(50.0);
+        // thin at the middle of each arm, milky where the edges bevel away
+        let edge = 1.0 - smooth(0.0, 0.035, inset);
+        let crest = (1.0 - smooth(0.0, 0.025, p.y)) * smooth(0.12, 0.25, p.x);
+        let deep = Vec3::new(0.36, 0.64, 0.82);
+        let pale = Vec3::new(0.86, 0.95, 1.0);
+        let thick = (0.35 + 0.65 * edge + 0.5 * crest + 0.15 * fbm(x * 6.0, y * 6.0, 542)).min(1.0);
+        let mut col = deep.lerp(pale, thick) * (0.62 + 0.5 * diff);
+        let c1 = (fbm(x * 4.0 + 1.0, y * 4.0, 543) - 0.5).abs();
+        let crack = (1.0 - smooth(0.0, 0.01, c1)) * (1.0 - edge);
+        col = col.lerp(Vec3::new(0.95, 1.0, 1.0), crack * 0.5);
+        let rime = smooth(0.5, 0.78, fbm(x * 10.0, y * 10.0, 545)) * (0.3 + 0.7 * edge);
+        col = col.lerp(Vec3::new(0.95, 0.98, 1.0), rime * 0.6);
+        col += Vec3::new(0.9, 0.97, 1.0) * spec;
+        let a = (0.58 + 0.32 * thick + 0.25 * rime + spec * 0.4).min(0.97);
+        let lip = 0.72 + 0.28 * smooth(0.0, 0.01, inset);
+        let c = col * lip;
+        Vec4::new(c.x.min(1.0), c.y.min(1.0), c.z.min(1.0), a)
+    })
+}
+
+/// Frost creeping inward: feathery crystal growth thickest at the rim, a ring with a
+/// clear centre (it is drawn shrinking in as the gate freezes).
+fn make_frost() -> Image {
+    render(256, |x, y| {
+        let r = (x * x + y * y).sqrt();
+        if r > 1.0 {
+            return Vec4::ZERO;
+        }
+        // branching crystal veins: ridged noise on warped coordinates
+        let wx = x + 0.25 * fbm(x * 3.0, y * 3.0, 554);
+        let wy = y + 0.25 * fbm(x * 3.0 + 8.0, y * 3.0, 555);
+        let ridge = |f: f32, seed: i32| (1.0 - (2.0 * fbm(wx * f, wy * f, seed) - 1.0).abs()).powf(7.0);
+        let veins = (ridge(5.0, 551) + 0.6 * ridge(11.0, 552)).min(1.0);
+        // thickest at the rim, reaching unevenly inward
+        let th = y.atan2(x);
+        let reach = 0.3 + 0.35 * fbm(th.cos() * 3.0 + 2.0, th.sin() * 3.0, 553);
+        let body = smooth(1.0 - reach, 0.97, r) * (1.0 - smooth(0.97, 1.0, r));
+        let dust = smooth(0.55, 0.8, fbm(x * 20.0, y * 20.0, 556)) * 0.35;
+        let i = (body * (0.18 + 0.82 * veins + dust)).min(1.0);
+        Vec4::new(0.9, 0.97, 1.0, i)
+    })
+}
 
 pub fn make_gate() -> GateTex {
     let neb = render(256, |x, y| {
@@ -76,7 +198,7 @@ pub fn make_gate() -> GateTex {
         let col = cold(0.1 + 0.5 * r);
         Vec4::new(col.x, col.y, col.z, a)
     });
-    GateTex { neb: tex_from(&neb), corona: tex_from(&corona) }
+    GateTex { neb: tex_from(&neb), corona: tex_from(&corona), ice: tex_from(&make_ice()), frost: tex_from(&make_frost()) }
 }
 
 fn spin(t: &Texture2D, p: Vec2, size: f32, rot: f32, c: Color) {
@@ -169,3 +291,78 @@ pub fn draw_gate(gt: &GateTex, glow: &Texture2D, p: Vec2, sc: f32, time: f32) {
     }
 }
 
+/// The gate frozen over, `t` seconds after it sealed: frost creeps in from the rim with
+/// a cold glow, the block of ice sets with a crack of light and a spray of ice chips,
+/// then the light inside dims to a cold glimmer while glints twinkle on its facets.
+pub fn draw_ice(gt: &GateTex, glow: &Texture2D, p: Vec2, sc: f32, time: f32, t: f32) {
+    let cold = |r: f32, g: f32, b: f32, a: f32| Color::new(r, g, b, a);
+    let k = (t / FREEZE_TIME).clamp(0.0, 1.0);
+    let set = smooth(0.45, 1.0, k); // the block itself
+    let size = 2.0 * ICE_HALF * sc;
+
+    // icy mist around the gate
+    dot(glow, p, 150.0 * sc, cold(0.55, 0.8, 1.0, 0.28 * k));
+    // frost: grows from beyond the rim inwards, then stays as a rime halo
+    let fs = (1.3 - 0.3 * smooth(0.0, 0.8, k)) * ICE_HALF * sc;
+    spin(&gt.frost, p, 2.0 * fs, 0.4, Color::new(1.0, 1.0, 1.0, 0.85 * smooth(0.0, 0.35, k) * (1.0 - 0.6 * set)));
+
+    if set > 0.0 {
+        // the block, with its shadow; it settles in from slightly larger
+        let grow = 1.0 + 0.08 * (1.0 - set);
+        // the portal under a frozen sheet: milky ice with a cold sheen
+        draw_circle(p.x, p.y, 35.0 * sc, Color::new(0.45, 0.68, 0.88, 0.66 * set));
+        spin(&gt.frost, p, 72.0 * sc, 1.3, Color::new(1.0, 1.0, 1.0, 0.75 * set));
+        draw_circle_lines(p.x, p.y, 35.0 * sc, 1.6 * sc, Color::new(0.9, 0.97, 1.0, 0.7 * set));
+        // a slow turn, as a falling flake would; the shadow follows its shape
+        let rot = 0.12 * (time * 0.25).sin() + (1.0 - set) * 0.6;
+        spin(&gt.ice, p + vec2(4.0, 6.0) * sc, size * grow, rot, Color::new(0.0, 0.0, 0.0, 0.35 * set));
+        spin(&gt.ice, p, size * grow, rot, Color::new(1.0, 1.0, 1.0, set));
+        // the white hole still glows faintly through the ice
+        let beat = 0.8 + 0.2 * (time * 1.3).sin();
+        dot(glow, p, 46.0 * sc * beat, cold(0.6, 0.85, 1.0, 0.28 * set));
+        // a slow gleam sliding across the surface
+        let ph = (time * 0.18).fract();
+        if ph < 0.35 {
+            let g = ph / 0.35;
+            let a = (g * std::f32::consts::PI).sin();
+            let c = p + vec2(-1.0 + 2.0 * g, -1.0 + 2.0 * g) * 22.0 * sc;
+            let d = vec2(0.7071, -0.7071);
+            for w in [-1.0f32, 0.0, 1.0] {
+                let q = c + vec2(0.7071, 0.7071) * w * 3.0 * sc;
+                let l = (26.0 - 6.0 * w.abs()) * sc * (1.0 - (g * 2.0 - 1.0).abs() * 0.4);
+                draw_line(q.x - d.x * l, q.y - d.y * l, q.x + d.x * l, q.y + d.y * l, 2.2 * sc, Color::new(1.0, 1.0, 1.0, 0.13 * a * set * (1.0 - 0.5 * w.abs())));
+            }
+        }
+        // glints twinkling on facet corners
+        for i in 0..7 {
+            let a = i as f32 * 2.399 + 0.9;
+            let rr = (10.0 + 24.0 * hash2(i as f32, 21.0)) * sc;
+            let q = p + vec2(a.cos(), a.sin()) * rr;
+            let tw = ((time * (0.7 + 0.4 * hash2(i as f32, 5.0)) + hash2(i as f32, 9.0)).fract() * TAU).sin().max(0.0).powf(14.0);
+            if tw > 0.02 {
+                let l = 7.0 * sc * tw;
+                dot(glow, q, 14.0 * sc * tw, cold(0.8, 0.95, 1.0, 0.8 * tw * set));
+                draw_line(q.x - l, q.y, q.x + l, q.y, 1.1 * sc, Color::new(1.0, 1.0, 1.0, tw * set));
+                draw_line(q.x, q.y - l, q.x, q.y + l, 1.1 * sc, Color::new(1.0, 1.0, 1.0, tw * set));
+            }
+        }
+    }
+
+    // the moment it sets: a flash of cold light and a spray of ice chips
+    let f = ((t - FREEZE_TIME * 0.55) / 0.7).clamp(0.0, 1.0);
+    if f > 0.0 && f < 1.0 {
+        let fade = (1.0 - f).powf(1.5);
+        dot(glow, p, 160.0 * sc * (0.7 + 0.3 * f), cold(0.8, 0.95, 1.0, 0.7 * fade));
+        draw_circle_lines(p.x, p.y, (40.0 + 30.0 * f) * sc, 2.0 * sc * fade + 0.4, cold(0.85, 0.96, 1.0, 0.7 * fade));
+        for i in 0..14 {
+            let a = i as f32 / 14.0 * TAU + hash2(i as f32, 2.0) * 0.4;
+            let dir = vec2(a.cos(), a.sin());
+            let dist = (38.0 + (26.0 + 30.0 * hash2(i as f32, 4.0)) * f.powf(0.6)) * sc;
+            let q = p + dir * dist + vec2(0.0, 18.0 * f * f * sc);
+            let s = (2.2 + 2.0 * hash2(i as f32, 6.0)) * sc * fade;
+            let rot = a + f * 6.0 * (hash2(i as f32, 8.0) - 0.5);
+            let (u, v) = (vec2(rot.cos(), rot.sin()) * s, vec2(-rot.sin(), rot.cos()) * s * 0.6);
+            draw_triangle(q + u, q - u + v, q - u - v, Color::new(0.88, 0.97, 1.0, 0.9 * fade));
+        }
+    }
+}

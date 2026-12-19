@@ -52,13 +52,13 @@ It is the follow-up to [Horizon Breaker](https://github.com/techytj/horizon-brea
 | Pause | Esc or P | Start |
 | Full screen | F11 | |
 
-Ctrl+Shift+F shows the frame rate. Settings has marble symbols for colour-blind
-players and a calm setting with less shaking.
+Ctrl+Shift+F shows the frame rate. Settings lets you swap the
+meteors for glass marbles, and has a calm setting with less shaking.
 
 ## Install
 
-**Windows 10 / 11** (64-bit): run `HorizonBreaker2-0.1.1-Setup.exe`, or unzip
-`HorizonBreaker2-0.1.1-windows-portable.zip` and run `horizon-breaker-2.exe`. Windows
+**Windows 10 / 11** (64-bit): run `HorizonBreaker2-0.1.2-Setup.exe`, or unzip
+`HorizonBreaker2-0.1.2-windows-portable.zip` and run `horizon-breaker-2.exe`. Windows
 may warn about an unknown publisher: choose **More info > Run anyway**. Without an
 OpenGL graphics driver the game uses a bundled software renderer, which is slower.
 
@@ -68,23 +68,23 @@ isn't notarized by Apple, so the first time, click **Done** on the warning, then
 
 **Debian / Ubuntu** (Ubuntu 22.04 or newer, Debian 12 or newer):
 
-    sudo apt install ./horizon-breaker-2_0.1.1_amd64.deb
+    sudo apt install ./horizon-breaker-2_0.1.2_amd64.deb
 
 **Fedora** (the package isn't signed):
 
-    sudo rpm -U --nosignature ./horizon-breaker-2-0.1.1-1.x86_64.rpm
+    sudo rpm -U --nosignature ./horizon-breaker-2-0.1.2-1.x86_64.rpm
 
 **Arch Linux:**
 
-    sudo pacman -U horizon-breaker-2-0.1.1-1-x86_64.pkg.tar.zst
+    sudo pacman -U horizon-breaker-2-0.1.2-1-x86_64.pkg.tar.zst
 
 **Any other Linux:**
 
-    chmod +x HorizonBreaker2-0.1.1-x86_64.AppImage
-    ./HorizonBreaker2-0.1.1-x86_64.AppImage
+    chmod +x HorizonBreaker2-0.1.2-x86_64.AppImage
+    ./HorizonBreaker2-0.1.2-x86_64.AppImage
 
 **Android TV** (made for the Nvidia Shield): install
-`HorizonBreaker2-0.1.1-android-tv.apk`. It needs a controller or the remote; phones
+`HorizonBreaker2-0.1.2-android-tv.apk`. It needs a controller or the remote; phones
 aren't supported.
 
 The game can update itself from **Settings > Updates**.

@@ -1,6 +1,6 @@
 [package]
 name = "horizon-breaker-2"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 description = "Horizon Breaker 2: a marble-chain game in deep space"
 license = "MIT"

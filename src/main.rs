@@ -152,12 +152,15 @@ fn draw_icon(t: &tex::Tex) {
 }
 
 /// Pictures of the meteors, bosses and cannon for the menus.
-fn pictures(gui: &mut gui::Gui, t: &tex::Tex) -> (Vec<view::Pic>, Vec<view::Pic>, view::Pic) {
-    let big = (0..6)
-        .map(|c| {
+fn pictures(gui: &mut gui::Gui, t: &tex::Tex) -> (Vec<view::Pic>, Vec<view::Pic>, [view::Pic; 2]) {
+    // (the meteors, then the same in glass)
+    let big = (0..12)
+        .map(|i| {
+            let c = i % 6;
+            t.glass.set(i >= 6);
             let q = Quat::from_rotation_x(0.5 + c as f32) * Quat::from_rotation_y(c as f32 * 1.3);
             let pic = board::bake(128, |s| tex::draw_marbles_batched(t, &[(c, vec2(s, s) / 2.0, s * 0.26, q, 1.0)]));
-            gui.picture(c as u64, pic)
+            gui.picture(if i < 6 { i } else { 24 + i } as u64, pic)
         })
         .collect();
     let bosses = board::BOSSES
@@ -172,12 +175,18 @@ fn pictures(gui: &mut gui::Gui, t: &tex::Tex) -> (Vec<view::Pic>, Vec<view::Pic>
             gui.picture(10 + i as u64, pic)
         })
         .collect();
-    let gun = board::bake(256, |s| {
+    let mut gun = |glass: bool| {
+        t.glass.set(glass);
+        let pic = board::bake(256, |s| {
         let (p, k) = (vec2(s, s * 1.12) / 2.0, s / 150.0);
         cannontex::draw_cannon_with(&t.cannon, p, -std::f32::consts::FRAC_PI_2, k, level::SHOOTER_R, 0.0, |q| tex::draw_marble(t, 3, q, 13.0 * k, 0.0, 1.0));
         tex::draw_marble(t, 1, p - vec2(0.0, board::MUZZLE * k), 16.0 * k, 0.0, 1.0);
-    });
-    (big, bosses, gui.picture(20, gun))
+        });
+        gui.picture(20 + glass as u64, pic)
+    };
+    let guns = [false, true].map(&mut gun);
+    t.glass.set(false);
+    (big, bosses, guns)
 }
 
 /// Android: miniquad's activity calls this when the app starts.
@@ -326,6 +335,7 @@ async fn play() {
             show_mouse(cursor);
         }
 
+        board.tex.glass.set(app.glass());
         board.want_sky(app.sky(), dt);
         if shot.is_some() {
             board.settle();

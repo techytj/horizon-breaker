@@ -153,6 +153,9 @@ impl App {
             save.perks = [2, 1, 0, 3];
         }
         let audio = Audio::default();
+        if opts.unlock && crate::diag::setting("glass").is_some() {
+            save.glass = true; // (pictures and measurements of the glass marbles)
+        }
         audio.send(Msg::Volume { music: save.music, sfx: save.sfx });
         audio.send(Msg::Scene);
         let world = (save.open / 11).min(WORLDS - 1);
@@ -438,6 +441,7 @@ impl App {
             Ev::BarFull | Ev::LevelUp => a.play(Sfx::Full, 1.0, 1.0),
             Ev::Spark(..) => a.play(Sfx::Tap, 1.4, 0.35),
             Ev::Won => a.play(Sfx::Win, 1.0, 1.0),
+            Ev::Frozen(_) => a.play(Sfx::Star, 0.6, 0.5),
             Ev::Doom => a.play(Sfx::Doom, 1.0, 1.0),
             Ev::Lost => a.play(Sfx::Lose, 1.0, 1.0),
             Ev::BossHit(..) => a.play(Sfx::Hit, 1.0, 1.0),
@@ -506,6 +510,13 @@ impl App {
                 _ => crate::menu_sky(),
             },
         }
+    }
+
+    /// Marbles of glass, or meteors? (Asked every frame, so a change shows at once.)
+    pub fn glass(&mut self) -> bool {
+        self.a.glass = self.save.glass;
+        self.audio.send(Msg::Glass(self.save.glass));
+        self.save.glass
     }
 
     pub fn calm(&self) -> bool {
@@ -896,7 +907,7 @@ impl App {
                             view::meteor(p, &self.a, k, at, s * 0.36, tint);
                         }
                     }
-                    Mode::Journey => sprite(p, self.a.cannon.id(), c, s * 1.5, (self.time * 0.5).sin() * 0.4, tint),
+                    Mode::Journey => sprite(p, self.a.cannon[self.a.glass as usize].id(), c, s * 1.5, (self.time * 0.5).sin() * 0.4, tint),
                 }
             };
             if tall {
@@ -1038,7 +1049,7 @@ impl App {
                 self.audio.play(Sfx::Chime, 1.0, 0.8);
             }
         }
-        let toggles = [("Marble symbols", "A shape on each colour"), ("Calm effects", "Less shaking and fewer sparks"), ("Full screen", "Or press F11")];
+        let toggles = [("Glass marbles", "The original look, instead of meteors"), ("Calm effects", "Less shaking and fewer sparks"), ("Full screen", "Or press F11")];
         for (i, (name, about)) in toggles.into_iter().enumerate() {
             let q = line(i + 2);
             let res = ui.interact(q, ui.scope_id().with(name), Sense::click());
@@ -1046,7 +1057,7 @@ impl App {
             if res.has_focus() {
                 ui.painter().rect_stroke(q.expand2(vec2(8.0 * u, -4.0 * u)), 10.0 * u, Stroke::new(2.0, fade(hex(0x9FE8FF), 0.9)), StrokeKind::Outside);
             }
-            let v = match i { 0 => &mut self.save.symbols, 1 => &mut self.save.calm, _ => &mut self.save.fullscreen };
+            let v = match i { 0 => &mut self.save.glass, 1 => &mut self.save.calm, _ => &mut self.save.fullscreen };
             if res.clicked() {
                 *v = !*v;
                 changed = true;
@@ -1079,7 +1090,7 @@ impl App {
             }
             if self.button(ui, Rect::from_min_size(pos2(area.center().x + 10.0 * u, y), vec2(160.0 * u, h)), "Erase", Look::Glass, true) {
                 let old = self.save.clone();
-                self.save = Save { music: old.music, sfx: old.sfx, symbols: old.symbols, calm: old.calm, fullscreen: old.fullscreen, ..Save::default() };
+                self.save = Save { music: old.music, sfx: old.sfx, glass: old.glass, calm: old.calm, fullscreen: old.fullscreen, ..Save::default() };
                 self.run_score = 0;
                 self.world = 0;
                 self.confirm_reset = false;
@@ -1292,7 +1303,7 @@ impl App {
             p = self.play.take().unwrap();
         }
 
-        view::draw(&ui.painter().with_clip_rect(r), &v, &p.game, &p.fx, self.save.symbols);
+        view::draw(&ui.painter().with_clip_rect(r), &v, &p.game, &p.fx);
         self.hud(ui, hud, &p, tall);
         if !over && !p.paused {
             let res = ui.interact(pause_r, ui.scope_id().with("pause"), Sense::click());
@@ -1489,7 +1500,7 @@ impl App {
     fn pause_card(&mut self, ui: &mut Ui, r: Rect) {
         let u = unit(r);
         ui.painter().rect_filled(r, 0.0, Color32::from_black_alpha(150));
-        let q = Rect::from_center_size(r.center(), vec2((360.0 * u).min(r.width() - 32.0), 86.0 * u + 4.0 * (48.0 * u).max(44.0) + 64.0 * u));
+        let q = Rect::from_center_size(r.center(), vec2((360.0 * u).min(r.width() - 32.0), 86.0 * u + 3.0 * (48.0 * u).max(44.0) + 52.0 * u));
         block(ui, q);
         panel(ui.painter(), q, u, 0.96);
         ui.painter().text(pos2(q.center().x, q.top() + 44.0 * u), Align2::CENTER_CENTER, if self.confirm_quit { "Leave this track?" } else { "Paused" }, title_font(29.0 * u), col(ICE));
@@ -1519,12 +1530,7 @@ impl App {
             self.start(id, mode);
             return;
         }
-        let s = if self.save.symbols { "Marble symbols: on" } else { "Marble symbols: off" };
-        if self.button(ui, at(2), s, Look::Glass, true) {
-            self.save.symbols = !self.save.symbols;
-            self.store();
-        }
-        if self.button(ui, at(3), "Leave", Look::Glass, true) {
+        if self.button(ui, at(2), "Leave", Look::Glass, true) {
             self.confirm_quit = true;
         }
     }

@@ -123,7 +123,7 @@ windows() {
   rm -f dist/*"$VERSION"*.exe dist/*"$VERSION"*.zip
   # 6. Windows: cross-compile with MinGW, then the NSIS installer and a portable zip
   "$ENGINE" run --rm -v "$PWD":/src:Z -w /src -e VERSION="$VERSION" registry.fedoraproject.org/fedora:latest bash -euc '
-    dnf install -y -q gcc mingw64-gcc mingw64-winpthreads-static mingw32-nsis zip curl p7zip p7zip-plugins >/dev/null
+    dnf install -y -q --setopt=minrate=200k --setopt=timeout=15 gcc mingw64-gcc mingw64-winpthreads-static mingw32-nsis zip curl p7zip p7zip-plugins >/dev/null
     curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --target x86_64-pc-windows-gnu >/dev/null
     . "$HOME/.cargo/env"
     export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc
