@@ -27,7 +27,6 @@ pub struct Tex {
     pub glow: Texture2D,
     pub flame: Texture2D,
     pub plasma: Texture2D,
-    pub crystal: Texture2D,
     #[allow(dead_code)]
     pub medal: Texture2D,
     /// The meteors that lanes tunnel through.
@@ -143,6 +142,13 @@ pub fn fq(size: u16) -> (u16, f32) {
         Some(&q) => (q, size as f32 / q as f32),
         None => (size, 1.0),
     }
+}
+
+/// Text centred on a point.
+pub fn text_mid(tex: &Tex, t: &str, p: Vec2, size: f32, c: Color) {
+    let (fs, scale) = fq(size.round().max(6.0) as u16);
+    let m = measure_text(t, Some(&tex.font), fs, scale);
+    text_left(tex, t, p + vec2(-m.width / 2.0, m.offset_y - m.height / 2.0), size, c);
 }
 
 pub fn text_left(tex: &Tex, t: &str, p: Vec2, size: f32, c: Color) {
@@ -551,24 +557,6 @@ pub async fn make_textures(load: &mut Loading) -> Tex {
         Vec4::new(col.x, col.y, col.z, (halo + fil * 0.9 + core).clamp(0.0, 1.0))
     });
 
-    // laser crystal: faceted ruby hexagon
-    let crystal = render(128, |x, y| {
-        let hex = (x.abs() * 0.866 + y.abs() * 0.5).max(y.abs());
-        if hex > 0.8 {
-            return Vec4::ZERO;
-        }
-        let ang = y.atan2(x);
-        let facet = ((ang * 3.0 / std::f32::consts::PI).floor() * 1.7).sin() * 0.5 + 0.5;
-        let inner = hex < 0.42;
-        let mut col = vec3(0.75, 0.05, 0.15).lerp(vec3(1.0, 0.45, 0.55), if inner { 0.6 } else { facet * 0.7 });
-        if (hex - 0.42).abs() < 0.03 || (hex - 0.79).abs() < 0.02 {
-            col = vec3(1.0, 0.85, 0.85);
-        }
-        let shine = (1.0 - ((x + 0.25).powi(2) + (y + 0.3).powi(2)).sqrt() / 0.3).clamp(0.0, 1.0);
-        col = col.lerp(Vec3::ONE, shine * 0.8);
-        Vec4::new(col.x, col.y, col.z, 1.0)
-    });
-
     // gold medallion: bevelled coin with a dark enamel centre
     let medal = render(128, |x, y| {
         let d = (x * x + y * y).sqrt();
@@ -624,7 +612,6 @@ pub async fn make_textures(load: &mut Loading) -> Tex {
         glow: tex_from(&glow),
         flame: tex_from(&flame),
         plasma: tex_from(&plasma),
-        crystal: tex_from(&crystal),
         medal: tex_from(&medal),
         rocks,
         cannon,

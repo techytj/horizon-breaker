@@ -17,11 +17,13 @@ pub enum Power {
     Laser,
     Lightning,
     Double,
+    Rockets,
+    Paint,
 }
 
 impl Power {
-    pub const ALL: [Power; 8] =
-        [Power::Bomb, Power::Slow, Power::Reverse, Power::Aim, Power::Cannon, Power::Laser, Power::Lightning, Power::Double];
+    pub const ALL: [Power; 10] =
+        [Power::Bomb, Power::Slow, Power::Reverse, Power::Aim, Power::Cannon, Power::Laser, Power::Lightning, Power::Double, Power::Rockets, Power::Paint];
     pub fn name(self) -> &'static str {
         match self {
             Power::Bomb => "Burst",
@@ -32,6 +34,8 @@ impl Power {
             Power::Laser => "Star Beam",
             Power::Lightning => "Ion Storm",
             Power::Double => "Double",
+            Power::Rockets => "Rocket Volley",
+            Power::Paint => "Paint Splash",
         }
     }
     pub fn about(self) -> &'static str {
@@ -44,12 +48,24 @@ impl Power {
             Power::Laser => "Four beams that each remove one marble.",
             Power::Lightning => "Clears every marble of the colour you hit.",
             Power::Double => "Doubles all points for a while.",
+            Power::Rockets => "Three rockets: one ahead, two off to the sides.",
+            Power::Paint => "Three on each side take the colour you hit.",
         }
     }
 }
 
 /// How far along the track a marble is fully clear of the gate it rolls out of.
 const OUT: f32 = D * 1.5;
+
+/// The stage (counted from 0) each special shot first turns up in, weakest first.
+const ARRIVES: [(usize, Power); 5] =
+    [(1, Power::Laser), (1, Power::Cannon), (2, Power::Paint), (3, Power::Rockets), (4, Power::Lightning)];
+
+/// How far the two outer rockets of a volley turn away from the middle one.
+pub const ROCKET_TURN: f32 = 22.0 * std::f32::consts::PI / 180.0;
+
+/// A paint shot colours this many marbles on each side of the one it hits.
+const PAINT_SIDE: usize = 3;
 
 /// The most marbles of one colour that roll out in a row.
 const RUN: u32 = 4;
@@ -106,6 +122,8 @@ pub enum Load {
     Cannon,
     Laser(u8),
     Lightning,
+    Rockets,
+    Paint,
 }
 
 pub struct Shot {
@@ -170,7 +188,7 @@ pub const SHIELD_OPEN: f32 = 1.25;
 pub enum Phase {
     Intro,
     Play,
-    /// Level beaten; bonus lights run down the rest of the track.
+    /// Level beaten; bonus lights run from the last marble cleared to the black hole.
     Sweep,
     Won,
     Losing,
@@ -190,6 +208,10 @@ pub enum Ev {
     Streak(u32),
     Got(Power, Pos2),
     Blast(Pos2, f32),
+    /// A marble took on a new colour.
+    Painted(Pos2, u8),
+    /// The shot that did it landed.
+    Splash(Pos2, u8),
     Beam(Pos2, Pos2),
     Bolt(Pos2, Pos2),
     Comet,
@@ -232,6 +254,11 @@ pub struct Game {
     pub cur: u8,
     pub next: u8,
     pub load: Load,
+    /// The colour of the power marble a special shot came from.
+    pub load_c: u8,
+    /// A special shot kept for later, in place of the waiting marble.
+    pub spare: Load,
+    pub spare_c: u8,
     pub reload: f32,
     pub recoil: f32,
     pub shots: Vec<Shot>,
@@ -259,11 +286,28 @@ pub struct Game {
     pub drag: f32,
     pub scramble: f32,
     pub events: Vec<Ev>,
+    /// How far the bonus lights have run along each track.
     sweep: Vec<f32>,
+    /// Where each track's front marble last was, so the lights start where it was cleared.
+    last_front: Vec<f32>,
     comet_t: f32,
     power_t: f32,
     last_power: Option<Power>,
     rng: Rng,
+}
+
+impl Load {
+    /// The power marble that loads this.
+    pub fn power(self) -> Option<Power> {
+        match self {
+            Load::Marble => None,
+            Load::Cannon => Some(Power::Cannon),
+            Load::Laser(_) => Some(Power::Laser),
+            Load::Lightning => Some(Power::Lightning),
+            Load::Rockets => Some(Power::Rockets),
+            Load::Paint => Some(Power::Paint),
+        }
+    }
 }
 
 impl Game {
@@ -313,6 +357,9 @@ impl Game {
             dir: vec2(0.0, -1.0),
             twin: 0,
             load: Load::Marble,
+            load_c: 0,
+            spare: Load::Marble,
+            spare_c: 0,
             reload: 0.0,
             recoil: 0.0,
             shots: vec![],
@@ -335,6 +382,7 @@ impl Game {
             scramble: 0.0,
             events: vec![],
             sweep: vec![],
+            last_front: vec![],
             comet_t: 12.0,
             power_t: 9.0,
             last_power: None,
@@ -395,9 +443,14 @@ impl Game {
         }
     }
 
+    /// What's in the muzzle trades places with what's waiting behind it: two marbles, or a
+    /// special shot to keep for later, which stays put until it's swapped back.
     pub fn swap(&mut self) {
-        if self.phase == Phase::Play && self.load == Load::Marble && self.cur != self.next {
+        let same = self.load == Load::Marble && self.spare == Load::Marble && self.cur == self.next;
+        if self.phase == Phase::Play && !same {
             std::mem::swap(&mut self.cur, &mut self.next);
+            std::mem::swap(&mut self.load, &mut self.spare);
+            std::mem::swap(&mut self.load_c, &mut self.spare_c);
             self.events.push(Ev::Swap);
         }
     }
@@ -420,7 +473,11 @@ impl Game {
             return true;
         }
         self.reload = 0.19;
-        self.shots.push(Shot { p: self.pos + self.dir * 30.0, v: self.dir * self.shot_speed(), c: self.cur, kind, gaps: vec![] });
+        let turns: &[f32] = if kind == Load::Rockets { &[0.0, -ROCKET_TURN, ROCKET_TURN] } else { &[0.0] };
+        for a in turns {
+            let d = Vec2::angled(self.dir.angle() + a);
+            self.shots.push(Shot { p: self.pos + d * 30.0, v: d * self.shot_speed(), c: self.cur, kind, gaps: vec![] });
+        }
         if kind == Load::Marble {
             self.cur = self.next;
             self.next = self.draw_color();
@@ -484,7 +541,7 @@ impl Game {
             self.add(10);
             self.cleared += 1;
             if let Some((p, _)) = b.power {
-                self.activate(p, end);
+                self.activate(p, end, b.c);
             }
         } else if let Some(b) = &self.boss {
             let d = b.p - from;
@@ -623,13 +680,20 @@ impl Game {
         }
         for (b, p) in gone.iter().zip(&spots) {
             if let Some((pw, _)) = b.power {
-                self.activate(pw, *p);
+                self.activate(pw, *p, b.c);
             }
         }
         true
     }
 
-    fn activate(&mut self, p: Power, at: Pos2) {
+    fn activate(&mut self, p: Power, at: Pos2, c: u8) {
+        if matches!(p, Power::Cannon | Power::Laser | Power::Lightning | Power::Rockets | Power::Paint) {
+            // (one that's still loaded moves back to make room, if there is any)
+            if self.load != Load::Marble && self.spare == Load::Marble {
+                (self.spare, self.spare_c) = (self.load, self.load_c);
+            }
+            self.load_c = c;
+        }
         self.events.push(Ev::Got(p, at));
         let k = 1.0 + 0.2 * self.perks.strength as f32;
         match p {
@@ -640,6 +704,8 @@ impl Game {
             Power::Cannon => self.load = Load::Cannon,
             Power::Laser => self.load = Load::Laser(4 + self.perks.strength / 2),
             Power::Lightning => self.load = Load::Lightning,
+            Power::Rockets => self.load = Load::Rockets,
+            Power::Paint => self.load = Load::Paint,
             Power::Double => self.double = 14.0 * k,
         }
     }
@@ -658,7 +724,7 @@ impl Game {
                     let b = t.balls.remove(i);
                     self.events.push(Ev::Pop(p, b.c));
                     if let Some((pw, _)) = b.power {
-                        powers.push((pw, p));
+                        powers.push((pw, p, b.c));
                     }
                     n += 1;
                     gap = true;
@@ -673,10 +739,24 @@ impl Game {
             }
         }
         self.cleared += n;
-        for (pw, p) in powers {
-            self.activate(pw, p);
+        for (pw, p, c) in powers {
+            self.activate(pw, p, c);
         }
         n
+    }
+
+    /// Spread the colour of the marble that was hit to its neighbours.
+    fn paint(&mut self, at: Pos2, ti: usize, i: usize) {
+        let c = self.tracks[ti].balls[i].c;
+        self.events.push(Ev::Splash(at, c));
+        let t = &mut self.tracks[ti];
+        let hi = (i + PAINT_SIDE).min(t.balls.len() - 1);
+        for b in &mut t.balls[i.saturating_sub(PAINT_SIDE)..=hi] {
+            b.c = c;
+            if !t.path.hidden(b.s) {
+                self.events.push(Ev::Painted(t.path.at(b.s), c));
+            }
+        }
     }
 
     fn blast(&mut self, at: Pos2, r: f32) {
@@ -763,9 +843,16 @@ impl Game {
                 self.step_extras();
                 self.step_boss();
                 self.refresh_colors();
+                self.last_front.resize(self.tracks.len(), 0.0);
+                for (at, t) in self.last_front.iter_mut().zip(&self.tracks) {
+                    // (marbles still inside the gate freeze with it, so they don't count)
+                    if t.front() >= D {
+                        *at = t.front();
+                    }
+                }
                 if self.phase == Phase::Play && self.boss.is_none() && !self.spawning && self.tracks.iter().all(|t| t.balls.is_empty()) {
                     self.set(Phase::Sweep);
-                    self.sweep = vec![0.0; self.tracks.len()];
+                    self.sweep = self.last_front.clone();
                     self.shots.clear();
                     self.comet = None;
                 }
@@ -945,8 +1032,10 @@ impl Game {
             s.p += s.v * DT;
             let (p, v, kind) = (s.p, s.v, s.kind);
             if p.x < -60.0 || p.x > W + 60.0 || p.y < -60.0 || p.y > H + 60.0 {
+                if kind != Load::Rockets {
+                    self.streak = 0;
+                }
                 self.shots.remove(k);
-                self.streak = 0;
                 continue;
             }
             if self.comet.is_some_and(|(c, _)| c.distance(p) < 36.0) {
@@ -975,6 +1064,8 @@ impl Game {
                 let s = self.shots.remove(k);
                 match s.kind {
                     Load::Cannon => self.blast(p, 78.0 * (1.0 + 0.1 * self.perks.strength as f32)),
+                    Load::Rockets => self.blast(p, 56.0 * (1.0 + 0.1 * self.perks.strength as f32)),
+                    Load::Paint => self.paint(p, ti, i),
                     Load::Lightning => {
                         let c = self.tracks[ti].balls[i].c;
                         let from = self.pos;
@@ -1085,14 +1176,11 @@ impl Game {
         self.power_t = if self.boss.is_some() { self.rng.range(5.0, 8.0) } else { self.rng.range(6.5, 11.0) } * pace;
         let world = if self.endless { 5 } else { self.level.id.world() };
         let mut pool = vec![Power::Bomb, Power::Bomb, Power::Slow, Power::Reverse, Power::Aim];
-        if world >= 1 {
-            pool.push(Power::Cannon);
-        }
-        if world >= 2 {
-            pool.push(Power::Laser);
-        }
-        if world >= 3 {
-            pool.push(Power::Lightning);
+        // (the more marbles one can clear, the later it turns up)
+        for (from, p) in ARRIVES {
+            if world >= from {
+                pool.push(p);
+            }
         }
         if self.endless {
             pool.push(Power::Double);
@@ -1148,7 +1236,7 @@ impl Game {
             }
             return;
         }
-        // Points for every step of track the chain never reached is too generous; reward speed instead.
+        // Only the stretch from the last marble cleared to the black hole pays out.
         let mut busy = false;
         for ti in 0..self.tracks.len() {
             let path = &self.tracks[ti].path;
@@ -1315,4 +1403,94 @@ fn shutters() -> Vec<Shutter> {
         .iter()
         .map(|(a, b)| Shutter { rect: Rect::from_min_max(pos2(*a, 158.0), pos2(*b, 172.0)), hp: 2, regrow: 0.0 })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn playing() -> Game {
+        let mut g = Game::new(Level::load(LevelId::Normal(0, 0)).unwrap(), Perks::default(), false, 1);
+        while g.phase != Phase::Play || g.tracks[0].balls.iter().filter(|b| b.s > D * 2.0).count() < 12 {
+            g.step();
+        }
+        g
+    }
+
+    #[test]
+    fn a_volley_is_three_rockets_22_degrees_apart() {
+        let mut g = playing();
+        g.load = Load::Rockets;
+        assert!(g.fire());
+        let a: Vec<f32> = g.shots.iter().map(|s| (s.v.angle() - g.dir.angle()).to_degrees().round().rem_euclid(360.0)).collect();
+        assert_eq!(a, [0.0, 338.0, 22.0]);
+        assert!(g.load == Load::Marble);
+    }
+
+    #[test]
+    fn a_special_shot_can_wait_its_turn() {
+        let mut g = playing();
+        (g.cur, g.next) = (0, 1);
+        g.activate(Power::Rockets, Pos2::ZERO, 2);
+        g.swap();
+        // the waiting marble comes up, the rockets take its place
+        assert!((g.load, g.cur, g.spare, g.spare_c) == (Load::Marble, 1, Load::Rockets, 2));
+        // and they stay there while marbles are fired
+        g.reload = 0.0;
+        assert!(g.fire() && g.shots.len() == 1 && g.spare == Load::Rockets);
+        // a second one goes in front; with both, the swap trades them
+        g.activate(Power::Laser, Pos2::ZERO, 3);
+        assert!(matches!(g.load, Load::Laser(_)) && g.spare == Load::Rockets);
+        g.swap();
+        assert!(g.load == Load::Rockets && matches!(g.spare, Load::Laser(_)));
+        // earned while one is loaded: the loaded one moves back
+        g.spare = Load::Marble;
+        g.activate(Power::Paint, Pos2::ZERO, 1);
+        assert!(g.load == Load::Paint && g.spare == Load::Rockets);
+    }
+
+    #[test]
+    fn paint_colours_the_marble_hit_and_three_each_side() {
+        let mut g = playing();
+        let n = g.tracks[0].balls.len();
+        let i = n - 5;
+        let old: Vec<u8> = g.tracks[0].balls.iter().map(|b| b.c).collect();
+        g.paint(Pos2::ZERO, 0, i);
+        let new: Vec<u8> = g.tracks[0].balls.iter().map(|b| b.c).collect();
+        assert!(new[i - 3..=i + 3].iter().all(|c| *c == old[i]));
+        assert_eq!((&new[..i - 3], &new[i + 4..]), (&old[..i - 3], &old[i + 4..]));
+        assert_eq!(n, new.len());
+    }
+
+    #[test]
+    fn bonus_lights_start_at_the_last_marble_cleared() {
+        let id = LevelId::all().into_iter().find(|id| !matches!(id, LevelId::Boss(_))).unwrap();
+        let mut g = Game::new(Level::load(id).unwrap(), Perks::default(), false, 1);
+        while g.phase != Phase::Play || g.tracks.iter().any(|t| t.front() < D * 4.0) {
+            g.step();
+        }
+        g.spawning = false;
+        g.step();
+        let from: Vec<f32> = g.tracks.iter().map(|t| t.front()).collect();
+        // the last visible marbles go, leaving one in the gate that must not count
+        for t in &mut g.tracks {
+            t.balls.truncate(1);
+            t.balls[0].s = 0.0;
+        }
+        g.gate_ice.fill(0.0);
+        g.step();
+        g.step();
+        assert!(g.phase == Phase::Sweep);
+        let mut lights = 0;
+        g.events.clear();
+        while g.phase == Phase::Sweep {
+            for (at, f) in g.sweep.iter().zip(&from) {
+                assert!(*at >= *f - 2.0, "lights at {at}, last marble at {f}");
+            }
+            g.step();
+            lights += g.events.drain(..).filter(|e| matches!(e, Ev::Spark(_))).count();
+        }
+        let most: f32 = g.tracks.iter().zip(&from).map(|(t, f)| (t.path.len() - f) / 90.0 + 1.0).sum();
+        assert!(g.phase == Phase::Won && lights > 0 && lights as f32 <= most);
+    }
 }

@@ -38,25 +38,29 @@ clear the chain before it crosses the horizon.
 | Star Beam | Four beams that each remove one marble |
 | Ion Storm | Clears every marble of the colour you hit |
 | Double | Doubles all points for a while |
+| Rocket Volley | Three rockets: one straight ahead, one to each side |
+| Paint Splash | Spreads the colour of the marble you hit to three on each side |
 
 ## Controls
 
 | | Mouse and keyboard | Controller |
 | --- | --- | --- |
-| Aim or slide | Move the mouse | Left stick or d-pad (right stick for fine aim) |
-| Fire | Click | A or a trigger |
-| Swap marbles | Right-click or Space | B, X or a shoulder button |
-| Hop to the other pad | Click the pad | Y |
+| Aim or slide | Move the mouse, or A and D | Left stick or d-pad (right stick for fine aim) |
+| Fire | Click or W | A or a trigger |
+| Swap marbles, or save a power for later | Right-click or Space | B, X or a shoulder button |
+| Hop to the other pad | Click the pad or Tab | Y |
 | Pause | Esc or P | Start |
 | Full screen | F11 | |
+
+Change the keys and controller buttons in **Settings > Controls**.
 
 Ctrl+Shift+F shows the frame rate. Settings lets you swap the
 meteors for glass marbles, and has a calm setting with less shaking.
 
 ## Install
 
-**Windows 10 / 11** (64-bit): run `HorizonBreaker-1.0.0-Setup.exe`, or unzip
-`HorizonBreaker-1.0.0-windows-portable.zip` and run `horizon-breaker.exe`. Windows
+**Windows 10 / 11** (64-bit): run `HorizonBreaker-1.1.0-Setup.exe`, or unzip
+`HorizonBreaker-1.1.0-windows-portable.zip` and run `horizon-breaker.exe`. Windows
 may warn about an unknown publisher: choose **More info > Run anyway**. Without an
 OpenGL graphics driver the game uses a bundled software renderer, which is slower.
 
@@ -66,23 +70,23 @@ isn't notarized by Apple, so the first time, click **Done** on the warning, then
 
 **Debian / Ubuntu** (Ubuntu 22.04 or newer, Debian 12 or newer):
 
-    sudo apt install ./horizon-breaker_1.0.0_amd64.deb
+    sudo apt install ./horizon-breaker_1.1.0_amd64.deb
 
 **Fedora** (the package isn't signed):
 
-    sudo rpm -U --nosignature ./horizon-breaker-1.0.0-1.x86_64.rpm
+    sudo rpm -U --nosignature ./horizon-breaker-1.1.0-1.x86_64.rpm
 
 **Arch Linux:**
 
-    sudo pacman -U horizon-breaker-1.0.0-1-x86_64.pkg.tar.zst
+    sudo pacman -U horizon-breaker-1.1.0-1-x86_64.pkg.tar.zst
 
 **Any other Linux:**
 
-    chmod +x HorizonBreaker-1.0.0-x86_64.AppImage
-    ./HorizonBreaker-1.0.0-x86_64.AppImage
+    chmod +x HorizonBreaker-1.1.0-x86_64.AppImage
+    ./HorizonBreaker-1.1.0-x86_64.AppImage
 
 **Android TV** (made for the Nvidia Shield): install
-`HorizonBreaker-1.0.0-android-tv.apk`. It needs a controller or the remote; phones
+`HorizonBreaker-1.1.0-android-tv.apk`. It needs a controller or the remote; phones
 aren't supported.
 
 The game can update itself from **Settings > Updates**.

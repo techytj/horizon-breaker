@@ -64,6 +64,9 @@ impl Bot {
         if self.wait > 0.0 || !g.can_fire() {
             return;
         }
+        if g.load == Load::Marble && g.spare != Load::Marble {
+            g.swap();
+        }
         let spots: Vec<(Pos2, Vec2)> = match g.level.mount {
             Mount::Fixed(_) | Mount::Twin(..) => std::iter::once(g.pos)
                 .chain(g.other_stand())
@@ -156,7 +159,7 @@ pub fn play(level: Level, seed: u64, pace: f32, slip: f32) -> Result<Report, Str
     let mut g = Game::new(level, Perks::default(), false, seed);
     let mut bot = Bot::new(pace, slip, seed);
     let mut peak: f32 = 0.0;
-    for n in 0..100 * 900 {
+    for n in 0..100 * 1500 {
         bot.act(&mut g);
         g.step();
         peak = peak.max(g.tracks.iter().map(|t| t.front_frac()).fold(0.0, f32::max));
@@ -222,8 +225,10 @@ pub fn selftest() -> bool {
                             id.label(), id.title(), format!("{:?}", l.shape), l.paths.iter().map(|p| p.len()).sum::<f32>(), l.tries,
                             l.paths.iter().map(|p| p.tunnels.len()).sum::<usize>(), l.comets.len(), l.colors, l.speed, l.target, l.par
                         );
+                        // (HB_RUNS=n plays more casual games, for a closer look at the difficulty)
+                        let runs = crate::diag::setting("runs").and_then(|s| s.parse().ok()).unwrap_or(8);
                         let sharp: Vec<_> = (0..4).map(|k| play(l.clone(), k * 31 + 5, 0.6, 0.0)).collect();
-                        let casual: Vec<_> = (0..8).map(|k| play(l.clone(), k * 17 + 3, 1.15, 0.3)).collect();
+                        let casual: Vec<_> = (0..runs).map(|k| play(l.clone(), k * 17 + 3, 1.15, 0.3)).collect();
                         let err = sharp.iter().chain(&casual).find_map(|r| r.as_ref().err().cloned());
                         let sum = |runs: &[Result<Report, String>]| {
                             let ok: Vec<&Report> = runs.iter().flatten().collect();

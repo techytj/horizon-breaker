@@ -73,6 +73,22 @@ fn waist(y: f32) -> f32 {
     0.07 + 0.43 * smooth(0.02, 0.62, y.abs())
 }
 
+/// A small rocket, nose up.
+fn rocket(p: Vec2) -> f32 {
+    let body = bar(p, vec2(0.0, -0.12), vec2(0.0, 0.30), 0.17, 0.17);
+    let nose = polygon(p, &[vec2(0.0, -0.58), vec2(0.17, -0.10), vec2(-0.17, -0.10)]);
+    let fins = polygon(p, &[vec2(0.0, 0.0), vec2(0.36, 0.50), vec2(-0.36, 0.50)]);
+    body.min(nose).min(fins)
+}
+
+/// `p` as seen by the rocket on the left (-1) or right (1) of a volley.
+fn aside(p: Vec2, side: f32) -> Vec2 {
+    Vec2::from_angle(-side * PI / 6.0).rotate(p - vec2(side * 0.56, 0.12)) / 0.78
+}
+
+/// The blobs a splash of paint throws out: direction, reach and size.
+const DROPS: [(f32, f32, f32); 5] = [(0.15, 0.66, 0.25), (1.45, 0.72, 0.19), (2.55, 0.64, 0.26), (3.75, 0.74, 0.18), (4.95, 0.66, 0.25)];
+
 /// The metal of an emblem.
 fn shape(pw: Power, p: Vec2) -> f32 {
     match pw {
@@ -98,6 +114,14 @@ fn shape(pw: Power, p: Vec2) -> f32 {
             let tails = bar(p, c, vec2(0.70, -0.70), 0.34, 0.02).min(bar(p, c + vec2(-0.14, -0.14), vec2(0.18, -0.72), 0.24, 0.02)).min(bar(p, c + vec2(0.14, 0.14), vec2(0.72, -0.18), 0.24, 0.02));
             tails.min((p - c).length() - 0.50)
         }
+        Power::Rockets => {
+            let jet = bar(p, vec2(0.0, 0.48), vec2(0.0, 0.88), 0.09, 0.03);
+            rocket((p - vec2(0.0, -0.30)) / 1.05).min(rocket(aside(p, -1.0)) * 0.78).min(rocket(aside(p, 1.0)) * 0.78).min(jet)
+        }
+        Power::Paint => DROPS.iter().fold(p.length() - 0.46, |d, (a, r, w)| {
+            let q = Vec2::from_angle(*a) * *r;
+            d.min(bar(p, Vec2::ZERO, q, 0.24, w * 0.75)).min((p - q).length() - w)
+        }),
         Power::Laser => bar(p, vec2(-0.64, 0.64), vec2(0.28, -0.28), 0.13, 0.13).min(star(p - vec2(0.34, -0.34), 8.0, 0.60, 0.36, 0.14)),
         Power::Lightning => {
             let v = [vec2(0.34, -0.96), vec2(-0.56, 0.14), vec2(-0.08, 0.14), vec2(-0.34, 0.96), vec2(0.58, -0.22), vec2(0.10, -0.22)];
@@ -135,6 +159,8 @@ fn lit(pw: Power, p: Vec2, d: f32) -> f32 {
         }
         Power::Reverse | Power::Double => 0.0,
         Power::Aim => spot(Vec2::ZERO, 0.11),
+        Power::Rockets => spot(vec2(0.0, -0.36), 0.12).max(line(bar(p, vec2(0.0, 0.50), vec2(0.0, 0.84), 0.0, 0.0), 0.07)),
+        Power::Paint => spot(vec2(-0.12, -0.14), 0.26),
         Power::Cannon => spot(vec2(-0.28, 0.28), 0.30),
         Power::Laser => line(bar(p, vec2(-0.62, 0.62), vec2(0.30, -0.30), 0.0, 0.0), 0.065).max(spot(vec2(0.34, -0.34), 0.20)),
         Power::Lightning => smooth(0.11, 0.17, -d),

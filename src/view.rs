@@ -211,6 +211,14 @@ impl Fx {
                 self.burst(p, 34, 420.0, hex(0xFF9A40), 7.0);
                 self.shake = 1.0;
             }
+            Ev::Splash(p, c) => {
+                self.burst(p, 30, 340.0, hi(c), 8.0);
+                self.bit(p, Vec2::ZERO, 0.5, 14.0, 110.0, hi(c), Kind::Ring);
+            }
+            Ev::Painted(p, c) => {
+                self.burst(p, 6, 120.0, hi(c), 5.0);
+                self.bit(p, Vec2::ZERO, 0.45, 26.0, 40.0, MARBLE[c as usize][0], Kind::Glow);
+            }
             Ev::Beam(a, b) => {
                 self.lines.push(Line { a, b, t: 0.0, c: hex(0xFF6C7C), jag: false, seed: 0 });
                 self.burst(b, 8, 200.0, hex(0xFFB0B8), 5.0);
@@ -297,7 +305,9 @@ impl Fx {
         for s in &g.shots {
             let c = if s.kind == Load::Marble { MARBLE[s.c as usize][2] } else { load_color(s.kind) };
             if !self.calm {
-                self.bits.push(Bit { p: s.p, v: Vec2::ZERO, t: 0.0, life: 0.22, r0: 15.0, r1: 2.0, c: art::mul(c, 0.45), kind: Kind::Glow });
+                // (a rocket's trail starts at its tail)
+                let p = if s.kind == Load::Rockets { s.p - s.v.normalized() * 26.0 } else { s.p };
+                self.bits.push(Bit { p, v: Vec2::ZERO, t: 0.0, life: 0.22, r0: 15.0, r1: 2.0, c: art::mul(c, 0.45), kind: Kind::Glow });
             }
         }
         if let Some((p, _)) = g.comet {
@@ -323,6 +333,8 @@ pub fn power_color(p: Power) -> C3 {
         Power::Laser => hex(0xFF7C8C),
         Power::Lightning => hex(0xB8D0FF),
         Power::Double => hex(0xFFE27A),
+        Power::Rockets => hex(0xFFC460),
+        Power::Paint => hex(0xFF8AD8),
     }
 }
 pub fn load_color(l: Load) -> C3 {
@@ -330,6 +342,8 @@ pub fn load_color(l: Load) -> C3 {
         Load::Cannon => power_color(Power::Cannon),
         Load::Laser(_) => power_color(Power::Laser),
         Load::Lightning => power_color(Power::Lightning),
+        Load::Rockets => power_color(Power::Rockets),
+        Load::Paint => power_color(Power::Paint),
         Load::Marble => CREAM,
     }
 }

@@ -36,6 +36,7 @@ pub struct Save {
     pub calm: bool,
     pub fullscreen: bool,
     pub seen_help: bool,
+    pub controls: crate::controls::Controls,
 }
 
 impl Default for Save {
@@ -58,6 +59,7 @@ impl Default for Save {
             calm: false,
             fullscreen: false,
             seen_help: false,
+            controls: Default::default(),
         }
     }
 }
@@ -91,6 +93,7 @@ impl Save {
         let Ok(text) = std::fs::read_to_string(&p) else { return Save::default() };
         match serde_json::from_str::<Save>(&text) {
             Ok(mut s) => {
+                s.controls.check();
                 s.best.resize(STOPS, Best::default());
                 s.endless_best.resize(STOPS, 0);
                 s.trial_best.resize(STOPS, 0.0);

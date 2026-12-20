@@ -4,7 +4,7 @@
 //! as few draw calls as possible.
 use crate::bosses::{BossKind, Pose};
 use crate::draw::{glow, rail_mesh, shadow_mesh, skip, Lane, STEP};
-use crate::game::{Game, Hex, Load, Phase, Power, SHIELD_OPEN, SHIELD_R};
+use crate::game::{Game, Hex, Load, Phase, Power, ROCKET_TURN, SHIELD_OPEN, SHIELD_R};
 use crate::level::*;
 use crate::levels::LevelId;
 use crate::path::{Mount, Path, D};
@@ -371,21 +371,26 @@ impl Board {
         if !matches!(g.phase, Phase::Play | Phase::Intro) || g.jam > 0.0 {
             return;
         }
-        let (p, d, k) = (v2(v.to(g.pos)), vec2(g.dir.x, g.dir.y), v.scale);
+        let (p, k) = (v2(v.to(g.pos)), v.scale);
         let strong = g.aim > 0.0;
-        let hit = g.ray(g.pos, g.dir).map_or(900.0, |h| h.0);
-        let reach = hit.min(if strong { 900.0 } else { 230.0 });
         let c = if g.load == Load::Marble { crate::art::MARBLE[g.cur as usize][2] } else { load_color(g.load) };
-        let mut x = 78.0 + (time * 40.0) % 16.0;
-        while x < reach {
-            let f = if strong { 0.9 } else { 0.7 * (1.0 - x / 240.0) };
-            let q = p + d * x * k;
-            draw_circle(q.x, q.y, if strong { 2.5 } else { 2.0 } * k, c3(c, f));
-            x += 16.0;
-        }
-        if strong && hit < 900.0 {
-            let q = p + d * hit * k;
-            draw_circle_lines(q.x, q.y, D * 0.5 * k, 1.8 * k, c3(c, 0.95));
+        let turns: &[f32] = if g.load == Load::Rockets { &[0.0, -ROCKET_TURN, ROCKET_TURN] } else { &[0.0] };
+        for a in turns {
+            let way = egui::Vec2::angled(g.dir.angle() + a);
+            let d = vec2(way.x, way.y);
+            let hit = g.ray(g.pos, way).map_or(900.0, |h| h.0);
+            let reach = hit.min(if strong { 900.0 } else { 230.0 });
+            let mut x = 78.0 + (time * 40.0) % 16.0;
+            while x < reach {
+                let f = if strong { 0.9 } else { 0.7 * (1.0 - x / 240.0) };
+                let q = p + d * x * k;
+                draw_circle(q.x, q.y, if strong { 2.5 } else { 2.0 } * k, c3(c, f));
+                x += 16.0;
+            }
+            if strong && hit < 900.0 {
+                let q = p + d * hit * k;
+                draw_circle_lines(q.x, q.y, D * 0.5 * k, 1.8 * k, c3(c, 0.95));
+            }
         }
     }
 
@@ -437,9 +442,23 @@ impl Board {
                 crate::tex::sprite(&tex.flame, p - d * size.y * 0.12, size, (-d.x).atan2(d.y), WHITE);
                 glow(tex, p, 34.0 * k, Color::new(1.0, 0.95, 0.8, 0.9));
             }
-            Load::Laser(_) => {
-                glow(tex, p, 88.0 * k, Color::new(1.0, 0.2, 0.35, 0.8));
-                crate::tex::sprite(&tex.crystal, p, vec2(32.0, 32.0) * k, time * 1.4, WHITE);
+            Load::Rockets => {
+                let (side, size) = (d.perp(), vec2(20.0, 36.0) * k * (1.0 + 0.10 * (time * 50.0).sin()));
+                glow(tex, p - d * 14.0 * k, 80.0 * k, Color::new(1.0, 0.55, 0.15, 0.75));
+                crate::tex::sprite(&tex.flame, p - d * 24.0 * k, size, (-d.x).atan2(d.y), WHITE);
+                let red = Color::new(0.90, 0.22, 0.16, 1.0);
+                draw_triangle(p - d * 3.0 * k, p - d * 15.0 * k + side * 10.0 * k, p - d * 15.0 * k - side * 10.0 * k, red);
+                let (tail, neck) = (p - d * 13.0 * k, p + d * 6.0 * k);
+                draw_line(tail.x, tail.y, neck.x, neck.y, 10.5 * k, DARK);
+                draw_line(tail.x, tail.y, neck.x, neck.y, 8.0 * k, Color::new(0.86, 0.90, 0.96, 1.0));
+                draw_triangle(p + d * 17.0 * k, neck + side * 5.2 * k, neck - side * 5.2 * k, red);
+                draw_circle(p.x, p.y, 2.2 * k, Color::new(0.35, 0.75, 1.0, 1.0));
+            }
+            Load::Paint => {
+                // runs through the colours: it takes on that of the marble it hits
+                let i = (time * 9.0) as usize % 5;
+                glow(tex, p, 96.0 * k, c3(crate::art::MARBLE[i][2], 0.85));
+                draw_marble(tex, i, p, D * 0.5 * k, time * 9.0, 1.0);
             }
             _ => {
                 glow(tex, p, 100.0 * k, Color::new(0.35, 0.6, 1.0, 0.75));
@@ -456,20 +475,25 @@ impl Board {
         glow(tex, p, 220.0 * k, c);
         let back = kick(g);
         let slot = (crate::cannontex::SLOT_W * crate::cannontex::CANNON_HALF + 2.5) * k;
-        crate::cannontex::draw_cannon_with(&tex.cannon, p, d.y.atan2(d.x), k, SHOOTER_R, back, |q| draw_marble(tex, g.next as usize, q, slot, 0.0, 1.0));
+        crate::cannontex::draw_cannon_with(&tex.cannon, p, d.y.atan2(d.x), k, SHOOTER_R, back, |q| match g.spare.power() {
+            Some(pw) => crate::badge::draw_badge(&tex.badge, pw, g.spare_c as usize, q, slot, 1.0, 1.0),
+            None => draw_marble(tex, g.next as usize, q, slot, 0.0, 1.0),
+        });
         let m = p + d * (MUZZLE - back * 7.0) * k;
         if back > 0.3 {
             glow(tex, m + d * 10.0 * k, 90.0 * k * back, Color::new(0.7, 0.9, 1.0, 0.6 * back));
         }
-        if g.load != Load::Marble {
-            self.orb(g.load, m, d, k * 0.85, time);
+        if let Some(pw) = g.load.power() {
+            // a special shot: the badge of the marble it came from
+            let r = D * 0.56 * k;
+            glow(tex, m, 84.0 * k, c3(load_color(g.load), 0.6 + 0.15 * (time * 5.0).sin()));
+            crate::badge::draw_badge(&tex.badge, pw, g.load_c as usize, m, r, 1.0, 1.0);
             if let Load::Laser(n) = g.load {
-                for i in 0..n {
-                    let a = (-d).y.atan2(-d.x) + (i as f32 - (n as f32 - 1.0) / 2.0) * 0.32;
-                    let q = p + vec2(a.cos(), a.sin()) * 52.0 * k;
-                    glow(tex, q, 18.0 * k, Color::new(1.0, 0.3, 0.4, 0.8));
-                    draw_circle(q.x, q.y, 3.0 * k, Color::new(1.0, 0.7, 0.75, 1.0));
-                }
+                // how many beams are left
+                let q = m + vec2(0.95, 0.95) * r;
+                draw_circle(q.x, q.y, 9.5 * k, c3(load_color(g.load), 1.0));
+                draw_circle(q.x, q.y, 8.2 * k, Color::new(0.04, 0.06, 0.10, 1.0));
+                crate::tex::text_mid(tex, &n.to_string(), q, 13.0 * k, WHITE);
             }
         } else if matches!(g.phase, Phase::Play | Phase::Intro) {
             let ready = 1.0 - (g.reload / 0.19).clamp(0.0, 1.0);

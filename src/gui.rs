@@ -42,7 +42,7 @@ void main() {
     gl_FragColor = color * texture2D(Texture, uv);
 }"#;
 
-const KEYS: [(KeyCode, Key); 14] = [
+pub const KEYS: [(KeyCode, Key); 64] = [
     (KeyCode::Escape, Key::Escape),
     (KeyCode::Enter, Key::Enter),
     (KeyCode::KpEnter, Key::Enter),
@@ -57,6 +57,56 @@ const KEYS: [(KeyCode, Key); 14] = [
     (KeyCode::W, Key::W),
     (KeyCode::P, Key::P),
     (KeyCode::F11, Key::F11),
+    (KeyCode::B, Key::B),
+    (KeyCode::C, Key::C),
+    (KeyCode::E, Key::E),
+    (KeyCode::F, Key::F),
+    (KeyCode::G, Key::G),
+    (KeyCode::H, Key::H),
+    (KeyCode::I, Key::I),
+    (KeyCode::J, Key::J),
+    (KeyCode::K, Key::K),
+    (KeyCode::L, Key::L),
+    (KeyCode::M, Key::M),
+    (KeyCode::N, Key::N),
+    (KeyCode::O, Key::O),
+    (KeyCode::Q, Key::Q),
+    (KeyCode::R, Key::R),
+    (KeyCode::S, Key::S),
+    (KeyCode::T, Key::T),
+    (KeyCode::U, Key::U),
+    (KeyCode::V, Key::V),
+    (KeyCode::X, Key::X),
+    (KeyCode::Y, Key::Y),
+    (KeyCode::Z, Key::Z),
+    (KeyCode::Key0, Key::Num0),
+    (KeyCode::Key1, Key::Num1),
+    (KeyCode::Key2, Key::Num2),
+    (KeyCode::Key3, Key::Num3),
+    (KeyCode::Key4, Key::Num4),
+    (KeyCode::Key5, Key::Num5),
+    (KeyCode::Key6, Key::Num6),
+    (KeyCode::Key7, Key::Num7),
+    (KeyCode::Key8, Key::Num8),
+    (KeyCode::Key9, Key::Num9),
+    (KeyCode::Minus, Key::Minus),
+    (KeyCode::Equal, Key::Equals),
+    (KeyCode::Comma, Key::Comma),
+    (KeyCode::Period, Key::Period),
+    (KeyCode::Slash, Key::Slash),
+    (KeyCode::Semicolon, Key::Semicolon),
+    (KeyCode::Apostrophe, Key::Quote),
+    (KeyCode::LeftBracket, Key::OpenBracket),
+    (KeyCode::RightBracket, Key::CloseBracket),
+    (KeyCode::Backslash, Key::Backslash),
+    (KeyCode::GraveAccent, Key::Backtick),
+    (KeyCode::Backspace, Key::Backspace),
+    (KeyCode::Insert, Key::Insert),
+    (KeyCode::Delete, Key::Delete),
+    (KeyCode::Home, Key::Home),
+    (KeyCode::End, Key::End),
+    (KeyCode::PageUp, Key::PageUp),
+    (KeyCode::PageDown, Key::PageDown),
 ];
 
 fn mods() -> Modifiers {
@@ -72,7 +122,10 @@ impl Gui {
             MaterialParams { pipeline_params: PipelineParams { color_blend: Some(mix), alpha_blend: Some(mix), ..Default::default() }, ..Default::default() },
         )
         .expect("interface shader");
-        Gui { ctx: egui::Context::default(), mat, tex: HashMap::new(), shapes: vec![], ppp: 1.0, last: Vec2::ZERO, hide_mouse: false, quit: false, arrows: (0, 0) }
+        let ctx = egui::Context::default();
+        // (Ctrl with plus or minus would resize the menus)
+        ctx.options_mut(|o| o.zoom_with_keyboard = false);
+        Gui { ctx, mat, tex: HashMap::new(), shapes: vec![], ppp: 1.0, last: Vec2::ZERO, hide_mouse: false, quit: false, arrows: (0, 0) }
     }
 
     /// Let the menus use one of the game's own pictures.

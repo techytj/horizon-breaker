@@ -2,6 +2,7 @@
 use crate::art::{self, col, fade, hex, light, mix, smooth, C3, THEME};
 use crate::audio::{Audio, Msg, Sfx};
 use crate::bot::Bot;
+use crate::controls::{self, Controls, ACTIONS, FIRE, HOP, LEFT, PADS, PAUSE, RIGHT, SWAP};
 use crate::game::{Ev, Game, Load, Phase, Power, DT};
 use crate::levels::{Level, LevelId, PER_WORLD, WORLD, WORLDS};
 use crate::pad::Frame;
@@ -57,6 +58,7 @@ enum Screen {
     Modes,
     Perks,
     Settings,
+    Controls,
     Help,
     Play,
 }
@@ -128,6 +130,8 @@ pub struct App {
     auto: Bot,
     confirm_reset: bool,
     confirm_quit: bool,
+    /// The action waiting for a new key, or (true) controller button.
+    listen: Option<(usize, bool)>,
     help_page: usize,
     opts: Opts,
     error: Option<String>,
@@ -186,6 +190,7 @@ impl App {
             auto: Bot::new(0.5, 0.5, 4),
             confirm_reset: false,
             confirm_quit: false,
+            listen: None,
             help_page: 0,
             opts,
             error: None,
@@ -218,6 +223,7 @@ impl App {
             "modes" => self.screen = Screen::Modes,
             "perks" => self.screen = Screen::Perks,
             "settings" => self.screen = Screen::Settings,
+            "controls" => self.screen = Screen::Controls,
             "help" => {
                 self.screen = Screen::Help;
                 self.help_page = n;
@@ -248,6 +254,27 @@ impl App {
                             b.power = Some((Power::ALL[i % Power::ALL.len()], 14.0));
                         }
                     }
+                    // (HB_LOAD=laser, cannon, lightning, rockets or paint puts a special shot in the
+                    // cannon; HB_FIRE=n fires it and runs n steps)
+                    if let Some(l) = crate::diag::setting("load") {
+                        p.game.load = match l.as_str() { "laser" => Load::Laser(4), "cannon" => Load::Cannon, "rockets" => Load::Rockets, "paint" => Load::Paint, _ => Load::Lightning };
+                        p.game.load_c = n as u8 % 5;
+                        let run = crate::diag::setting("fire").and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
+                        if crate::diag::setting("swap").is_some() {
+                            p.game.swap();
+                        }
+                        if run > 0 {
+                            p.game.reload = 0.0;
+                            p.game.fire();
+                        }
+                        for _ in 0..run {
+                            p.game.step();
+                            for e in p.game.events.drain(..).collect::<Vec<_>>() {
+                                p.fx.event(&e, &p.game);
+                            }
+                            p.fx.step(DT, &p.game);
+                        }
+                    }
                     p.paused = k == "pause";
                 }
             }
@@ -260,6 +287,7 @@ impl App {
         self.fade = 0.0;
         self.confirm_reset = false;
         self.confirm_quit = false;
+        self.listen = None;
         if s != Screen::Play {
             self.play = None;
             self.audio.send(Msg::Scene);
@@ -431,6 +459,9 @@ impl App {
         let tone = |n: u32| 2f32.powf([0.0, 2.0, 4.0, 7.0, 9.0, 12.0, 14.0, 16.0, 19.0][(n as usize).min(8)] / 12.0);
         match *e {
             Ev::Fire(Load::Laser(_)) => a.play(Sfx::Beam, 1.0, 0.7),
+            Ev::Fire(Load::Rockets) => a.play(Sfx::Rocket, 1.0, 0.9),
+            Ev::Painted(..) => {}
+            Ev::Splash(..) => a.play(Sfx::Splat, 1.0, 0.9),
             Ev::Fire(_) => a.play(Sfx::Fire, 1.0, 0.6),
             Ev::Swap => a.play(Sfx::Swap, 1.0, 0.7),
             Ev::Insert(_) | Ev::Clack(_) => a.play(Sfx::Click, 1.0, 0.6),
@@ -486,6 +517,7 @@ impl App {
             Screen::Modes => self.modes(ui, r),
             Screen::Perks => self.perks(ui, r),
             Screen::Settings => self.settings(ui, r),
+            Screen::Controls => self.controls(ui, r),
             Screen::Help => self.help(ui, r),
             Screen::Play => self.playing(ui, r, dt),
         }
@@ -498,9 +530,9 @@ impl App {
         self.settle_focus(&ctx);
     }
 
-    /// Is the controller working a menu (and not the cannon)?
+    /// Is the controller working a menu (and not the cannon, or being given a new button)?
     pub fn in_menu(&self) -> bool {
-        self.play.as_ref().is_none_or(|p| self.screen != Screen::Play || p.paused || p.result.is_some())
+        self.listen.is_none() && self.play.as_ref().is_none_or(|p| self.screen != Screen::Play || p.paused || p.result.is_some())
     }
 
     /// The level on screen, for the board to draw.
@@ -1097,14 +1129,119 @@ impl App {
             }
             if self.button(ui, Rect::from_min_size(pos2(area.center().x + 10.0 * u, y), vec2(160.0 * u, h)), "Erase", Look::Glass, true) {
                 let old = self.save.clone();
-                self.save = Save { music: old.music, sfx: old.sfx, glass: old.glass, calm: old.calm, fullscreen: old.fullscreen, ..Save::default() };
+                self.save = Save { music: old.music, sfx: old.sfx, glass: old.glass, calm: old.calm, fullscreen: old.fullscreen, controls: old.controls, ..Save::default() };
                 self.run_score = 0;
                 self.world = 0;
                 self.confirm_reset = false;
                 self.store();
             }
-        } else if self.button(ui, Rect::from_center_size(pos2(area.center().x, y + h / 2.0), vec2(210.0 * u, h)), "Reset progress", Look::Glass, true) {
-            self.confirm_reset = true;
+        } else {
+            let half = (w - 14.0 * u) / 2.0;
+            if self.button(ui, Rect::from_min_size(pos2(box_.left(), y), vec2(half, h)), "Controls", Look::Glass, true) {
+                self.go(Screen::Controls);
+            } else if self.button(ui, Rect::from_min_size(pos2(box_.right() - half, y), vec2(half, h)), "Reset progress", Look::Glass, true) {
+                self.confirm_reset = true;
+            }
+        }
+    }
+
+    /// Choosing keys and controller buttons.
+    fn controls(&mut self, ui: &mut Ui, r: Rect) {
+        let u = unit(r);
+        // While waiting for a key, whatever is pressed is the answer and works nothing else.
+        let waiting = self.listen;
+        let mut refocus = false;
+        if let Some((act, pad)) = waiting {
+            let key = ui.input(|i| i.events.iter().find_map(|e| match e {
+                egui::Event::Key { key, pressed: true, .. } => Some(*key),
+                _ => None,
+            }));
+            let hit = self.pad.hit;
+            let stop = key == Some(Key::Escape) || hit.start || hit.back || self.pad.back || ui.input(|i| i.pointer.any_pressed());
+            let new = if pad { controls::pressed(&hit) } else { key.filter(|k| !controls::fixed(*k)).map(|k| k.name()) };
+            if stop {
+                self.listen = None;
+                refocus = true;
+            } else if let Some(n) = new {
+                self.save.controls.bind(act, pad, n);
+                self.store();
+                self.audio.play(Sfx::Chime, 1.0, 0.8);
+                self.listen = None;
+                refocus = true;
+            }
+        }
+        let live = waiting.is_none();
+        let (area, back) = self.heading(ui, r, "Controls", "Pick a box, then press what you want instead");
+        if back && live {
+            self.go(Screen::Settings);
+            return;
+        }
+        // (a TV has no keyboard to set up)
+        let sides: &[bool] = if cfg!(target_os = "android") { &[true] } else { &[false, true] };
+        let w = area.width().min(820.0 * u);
+        let h = (46.0 * u).max(44.0);
+        let foot = h + 52.0 * u;
+        let top = 40.0 * u;
+        let row = ((area.height() - foot - top - 12.0 * u) / ACTIONS.len() as f32).min(62.0 * u);
+        let q = Rect::from_min_size(pos2(area.center().x - w / 2.0, area.top()), vec2(w, top + row * ACTIONS.len() as f32 + 12.0 * u));
+        panel(ui.painter(), q, u, 0.86);
+        let inner = q.shrink2(vec2(22.0 * u, 0.0));
+        let name_w = inner.width() * if sides.len() == 2 { 0.30 } else { 0.45 };
+        let cell_w = (inner.width() - name_w) / sides.len() as f32;
+        let p = ui.painter().clone();
+        for (k, pad) in sides.iter().enumerate() {
+            let x = inner.left() + name_w + (k as f32 + 0.5) * cell_w;
+            p.text(pos2(x, q.top() + top / 2.0 + 4.0 * u), Align2::CENTER_CENTER, if *pad { "Controller" } else { "Keyboard" }, title_font(16.0 * u), col(ICE));
+        }
+        for (i, name) in ACTIONS.into_iter().enumerate() {
+            let y = q.top() + top + i as f32 * row;
+            p.line_segment([pos2(inner.left(), y), pos2(inner.right(), y)], Stroke::new(1.0, fade(DIM, 0.12)));
+            p.text(pos2(inner.left(), y + row / 2.0), Align2::LEFT_CENTER, name, strong(16.0 * u), col(CREAM));
+            for (k, pad) in sides.iter().copied().enumerate() {
+                let c = Rect::from_min_size(pos2(inner.left() + name_w + k as f32 * cell_w, y), vec2(cell_w, row)).shrink2(vec2(6.0 * u, 5.0 * u));
+                if pad && i >= PADS {
+                    let t = if i == PAUSE { "Start" } else { "Left stick or d-pad" };
+                    p.text(c.center(), Align2::CENTER_CENTER, t, body(14.5 * u), col(DIM));
+                    continue;
+                }
+                let res = ui.interact(c, ui.scope_id().with(("bind", i, pad)), Sense::click());
+                self.place(res.id, c, i == 0 && k == 0);
+                if !self.opts.tour.is_empty() {
+                    self.spots.borrow_mut().insert(format!("{name} {}", if pad { "button" } else { "key" }), c);
+                }
+                if live && res.clicked() {
+                    self.listen = Some((i, pad));
+                    self.audio.play(Sfx::Tap, 1.0, 0.8);
+                }
+                if refocus && waiting == Some((i, pad)) {
+                    res.request_focus();
+                }
+                let on = self.listen == Some((i, pad));
+                let lit = on || (self.listen.is_none() && (res.hovered() || res.has_focus()));
+                p.rect_filled(c, 9.0 * u, fade(if lit { hex(0x24406A) } else { PANEL }, 0.85));
+                p.rect_stroke(c, 9.0 * u, Stroke::new(if on { 2.0 } else { 1.0 }, fade(ICE, if lit { 0.9 } else { 0.28 })), StrokeKind::Inside);
+                let t = if !on { self.save.controls.names(i, pad) } else if pad { "Press a button...".into() } else { "Press a key...".into() };
+                let mut f = strong(15.0 * u);
+                let wide = p.layout_no_wrap(t.clone(), f.clone(), Color32::WHITE).size().x;
+                f.size *= ((c.width() - 16.0 * u) / wide).min(1.0);
+                p.text(c.center(), Align2::CENTER_CENTER, t, f, if on { col(ICE) } else { col(CREAM) });
+                if res.hovered() && live {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+            }
+        }
+        let note = match self.listen {
+            Some(_) if cfg!(target_os = "android") => "Back or Start cancels.",
+            Some(_) => "Esc or Start cancels.",
+            None if cfg!(target_os = "android") => "D-pad down also swaps, and d-pad up hops.",
+            None => "Click always fires, right-click swaps and Esc pauses. D-pad down also swaps, and d-pad up hops.",
+        };
+        let g = p.layout(note.into(), body(13.5 * u), col(DIM), w);
+        p.galley(pos2(area.center().x - g.size().x / 2.0, q.bottom() + 12.0 * u), g, Color32::WHITE);
+        let b = Rect::from_min_size(pos2(area.center().x - 110.0 * u, q.bottom() + 46.0 * u), vec2(220.0 * u, h));
+        if self.button(ui, b, "Reset controls", Look::Glass, true) && live {
+            self.save.controls = Controls::default();
+            self.store();
         }
     }
 
@@ -1176,10 +1313,25 @@ impl App {
         let p = ui.painter().clone();
         let inner = q.shrink(24.0 * u);
         if self.help_page == 0 {
+            let c = &self.save.controls;
+            let way = |mouse: &str, act: usize| {
+                if cfg!(target_os = "android") {
+                    format!("Press {}.", c.names(act, true))
+                } else {
+                    format!("{mouse}, or press {}. Controller: {}.", c.names(act, false), c.names(act, true))
+                }
+            };
+            let (aim, fire, swap) = (
+                if cfg!(target_os = "android") { "Use the left stick or d-pad." } else { "Move the mouse. Controller: left stick or d-pad." },
+                way("Click", FIRE),
+                way("Right-click", SWAP) + " Saves a power for later, too.",
+            );
+            let hop = format!("Some tracks have two pads. {}", way("Click the empty one to switch", HOP));
             let rows = [
-                ("Aim", "Move the mouse, or use the left stick or d-pad."),
-                ("Fire", "Click, or press A or the right trigger."),
-                ("Swap", "Right-click or Space, or press B or X."),
+                ("Aim", aim),
+                ("Fire", &fire),
+                ("Swap", &swap),
+                ("Hop", &hop),
                 ("Match", "Three or more of one colour vanish."),
                 ("Chain", "If the ends left behind match, they snap together. Set these up for big scores."),
                 ("Thread", "Shoot through gaps in the chain for a bonus."),
@@ -1243,7 +1395,7 @@ impl App {
         if !focus && self.opts.shot.is_none() && !over && !p.paused && self.time > 1.0 && matches!(p.game.phase, Phase::Play) {
             p.paused = true;
         }
-        if (ctx.input(|i| i.key_pressed(Key::Escape) || i.key_pressed(Key::P)) || self.pad.hit.start || self.pad.back || self.pad.hit.back) && !over {
+        if (ctx.input(|i| i.key_pressed(Key::Escape) || self.save.controls.key_hit(PAUSE, i)) || self.pad.hit.start || self.pad.back || self.pad.hit.back) && !over {
             p.paused = !p.paused;
             self.confirm_quit = false;
         }
@@ -1251,7 +1403,10 @@ impl App {
         // Input.
         let pointer = ctx.input(|i| i.pointer.latest_pos());
         if !p.paused && !over && self.opts.shot.is_none() {
-            let (press, second, space) = ctx.input(|i| (i.pointer.primary_pressed(), i.pointer.secondary_pressed(), i.key_pressed(Key::Space)));
+            let c = &self.save.controls;
+            let (press, second, swap) = ctx.input(|i| (i.pointer.primary_pressed(), i.pointer.secondary_pressed(), c.key_hit(SWAP, i)));
+            let (fire, hop) = ctx.input(|i| (c.key_hit(FIRE, i), c.key_hit(HOP, i)));
+            let turn = ctx.input(|i| c.key_held(RIGHT, i) as i32 - c.key_held(LEFT, i) as i32) as f32;
             if let Some(q) = pointer.filter(|_| !self.by_pad) {
                 let at = v.from(q);
                 if !pause_r.expand(4.0).contains(q) && !hud.contains(q) {
@@ -1266,13 +1421,12 @@ impl App {
                 }
             }
             self.pad_play(&mut p, dt);
-            if second || space {
+            if second || swap {
                 p.game.swap();
             }
-            if ctx.input(|i| i.key_pressed(Key::Tab)) {
+            if hop {
                 p.game.hop();
             }
-            let turn = ctx.input(|i| (i.key_down(Key::ArrowRight) || i.key_down(Key::D)) as i32 - (i.key_down(Key::ArrowLeft) || i.key_down(Key::A)) as i32) as f32;
             if turn != 0.0 {
                 match p.game.level.mount {
                     Mount::Rail { x0, x1, .. } => p.game.pos.x = (p.game.pos.x + turn * 560.0 * dt).clamp(x0, x1),
@@ -1280,7 +1434,7 @@ impl App {
                     _ => p.game.dir = Vec2::angled(p.game.dir.angle() + turn * 2.6 * dt),
                 }
             }
-            if ctx.input(|i| i.key_pressed(Key::ArrowUp) || i.key_pressed(Key::W) || i.key_pressed(Key::Enter)) {
+            if fire {
                 p.game.fire();
             }
         }
@@ -1364,13 +1518,13 @@ impl App {
             }
         }
         let twin = matches!(g.level.mount, Mount::Twin(..));
-        if f.hit.y || (twin && f.hit.dpad.1 < 0) {
+        if self.save.controls.hit(HOP, &f.hit) || (twin && f.hit.dpad.1 < 0) {
             g.hop();
         }
-        if f.hit.b || f.hit.x || f.hit.lb || f.hit.rb || (f.hit.dpad.1 > 0 && !matches!(g.level.mount, Mount::Column { .. })) {
+        if self.save.controls.hit(SWAP, &f.hit) || (f.hit.dpad.1 > 0 && !matches!(g.level.mount, Mount::Column { .. })) {
             g.swap();
         }
-        if f.hit.a || f.hit.rt || f.hit.lt {
+        if self.save.controls.hit(FIRE, &f.hit) {
             g.fire();
         }
     }
@@ -1478,16 +1632,27 @@ impl App {
             }
             return;
         }
+        let c = &self.save.controls;
+        let (fire, swap, hop);
         let lesson = match id {
             LevelId::Boss(w) if g.time < 8.0 => Some(WORLD[w].hint),
-            LevelId::Normal(0, 0) if g.time < 7.0 => Some(if self.by_pad { "Aim with the left stick, fire with A. Match three or more." } else { "Aim with the mouse and click to fire. Match three or more." }),
+            LevelId::Normal(0, 0) if g.time < 7.0 => Some(if self.by_pad {
+                fire = format!("Aim with the left stick, fire with {}. Match three or more.", c.brief(FIRE, true));
+                fire.as_str()
+            } else { "Aim with the mouse and click to fire. Match three or more." }),
             LevelId::Normal(0, 0) if g.time < 14.0 => Some("Fill the bar to stop new marbles, then clear the rest."),
-            LevelId::Normal(0, 1) if g.time < 8.0 => Some(if self.by_pad { "Press B or X to swap your two marbles." } else { "Right-click or Space swaps your two marbles." }),
+            LevelId::Normal(0, 1) if g.time < 8.0 => Some({
+                swap = if self.by_pad { format!("Press {} to swap your two marbles.", c.brief(SWAP, true)) } else { format!("Right-click or {} swaps your two marbles.", c.brief(SWAP, false)) };
+                swap.as_str()
+            }),
             LevelId::Normal(0, 2) if g.time < 8.0 => Some("Glowing marbles hold powers. Match them to set them off."),
             LevelId::Normal(0, 3) if g.time < 8.0 => Some("Hit a comet when one appears. It fills the bar faster."),
             _ => match g.level.mount {
                 Mount::Rail { .. } | Mount::Column { .. } if g.time < 6.0 => Some("This cannon slides. Line up and fire."),
-                Mount::Twin(..) if g.time < 7.0 => Some(if self.by_pad { "Press Y to hop to the other pad." } else { "Click the other pad to hop across." }),
+                Mount::Twin(..) if g.time < 7.0 => Some({
+                    hop = if self.by_pad { format!("Press {} to hop to the other pad.", c.brief(HOP, true)) } else { format!("Click the other pad, or press {}, to hop across.", c.brief(HOP, false)) };
+                    hop.as_str()
+                }),
                 _ => None,
             },
         };
@@ -1692,6 +1857,7 @@ impl App {
                     "down" => self.step = (0, 1),
                     "a" => p.hit.a = true,
                     "b" => p.hit.b = true,
+                    "x" => p.hit.x = true,
                     "y" => p.hit.y = true,
                     "start" => p.hit.start = true,
                     _ => println!("unknown button {arg}"),

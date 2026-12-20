@@ -91,7 +91,75 @@ pub enum Shape {
     Loops,
     Double,
     Sides,
+    /// Once round the cannon and away again, crossing its own path.
+    Sling,
+    /// Rows of roller-coaster loops.
+    Coaster,
+    /// A coil round each of two stands, joined in the middle.
+    Coils,
+    Star,
+    /// Tall waves there and back, woven through each other.
+    Braid,
     Boss,
+    // one-off layouts, drawn in shapes.rs
+    Offset,
+    Trefoil,
+    BrokenBox,
+    Hex,
+    Rainbow,
+    Dome,
+    Disc,
+    Tilt,
+    Triangle,
+    Eye,
+    Rows,
+    Rock,
+    Bastion,
+    Burst,
+    Petals,
+    Rays,
+    Wreath,
+    Broadside,
+    Cog,
+    Horseshoe,
+    Waves,
+    Chevron,
+    Fingers,
+    Zigzag,
+    Funnel,
+    Maze,
+    Fan,
+    Notch,
+    Diagonal,
+    Steps,
+    Wall,
+    Stack,
+    Between,
+    Mirror,
+    Peanut,
+    Eight,
+    SplitRows,
+    Halves,
+    HalfRings,
+    Flares,
+    Drop,
+    Box,
+    Diamond,
+    Heart,
+    Zero,
+    Disk,
+}
+
+impl Shape {
+    /// Does the track cross itself?
+    pub fn crosses(self) -> bool {
+        matches!(self, Shape::Loops | Shape::Sling | Shape::Coaster | Shape::Star | Shape::Braid | Shape::Trefoil | Shape::Wreath | Shape::Eight | Shape::Flares | Shape::Disk)
+    }
+
+    /// Some only look right the right way up.
+    fn upright(self) -> bool {
+        matches!(self, Shape::Heart | Shape::Dome | Shape::Triangle | Shape::Burst)
+    }
 }
 
 pub fn smooth(raw: &[Pos2], radius: f32, rounds: usize) -> Vec<Pos2> {
@@ -148,6 +216,15 @@ fn spiral(c: Pos2, turns: f32, phase: f32, inner: Vec2, outer: Vec2, radial: imp
             o + vec2(a.cos() * m.x * r, a.sin() * m.y * r)
         })
         .collect()
+}
+
+/// A rounded corner at `at`, on the way from `a` to `b`.
+fn bend(a: Pos2, at: Pos2, b: Pos2, r: f32) -> impl Iterator<Item = Pos2> {
+    let (a, b) = (at + (a - at).normalized() * r, at + (b - at).normalized() * r);
+    (0..=12).map(move |i| {
+        let t = i as f32 / 12.0;
+        a.lerp(at, t).lerp(at.lerp(b, t), t)
+    })
 }
 
 fn squircle(n: f32) -> impl Fn(f32) -> f32 {
@@ -302,6 +379,94 @@ fn attempt(shape: Shape, r: &mut Rng) -> (Vec<Vec<Pos2>>, Mount) {
             }
             (two, Mount::Column { x: 400.0, y0: 90.0, y1: 510.0 })
         }
+        Shape::Sling => {
+            let c = pos2(400.0, r.range(225.0, 250.0));
+            let (w, h) = (r.range(150.0, 185.0), c.y - r.range(46.0, 60.0));
+            let low = r.range(535.0, 550.0);
+            let mut p = vec![pos2(50.0, 60.0), pos2(50.0, low), pos2(190.0, low)];
+            // up the right of the cannon, over the top and down its left
+            for i in 0..=80 {
+                let a = 0.45 - i as f32 / 80.0 * (PI + 0.9);
+                p.push(c + vec2(a.cos() * w, a.sin() * h));
+            }
+            p.extend([pos2(610.0, low), pos2(750.0, low), pos2(750.0, 60.0)]);
+            (vec![smooth(&p, 24.0, 3)], Mount::Fixed(c))
+        }
+        Shape::Coaster => {
+            let n = 3.0;
+            let l = r.range(76.0, 84.0);
+            let top = r.range(46.0, 56.0);
+            let drop = 2.0 * l + r.range(52.0, 60.0);
+            let mut p = vec![];
+            for row in 0..2 {
+                let y = top + row as f32 * drop;
+                let flip = |x: f32| if row == 0 { x } else { W - x };
+                let (edge, next) = (pos2(748.0, top), pos2(748.0, top + drop));
+                if row == 0 {
+                    p.push(pos2(52.0, y));
+                } else {
+                    p.extend(bend(edge, next, pos2(690.0, y), 38.0));
+                }
+                for i in 0..=240 {
+                    let u = i as f32 / 240.0;
+                    let a = u * n * TAU;
+                    p.push(pos2(flip(110.0 + 580.0 * u + l * a.sin()), y + l - l * a.cos()));
+                }
+                if row == 0 {
+                    p.extend(bend(pos2(690.0, y), edge, next, 38.0));
+                } else {
+                    p.push(pos2(52.0, y));
+                }
+            }
+            (vec![smooth(&p, 10.0, 2)], Mount::Rail { y: 545.0, x0: 50.0, x1: 750.0 })
+        }
+        Shape::Coils => {
+            // Drawn round the right-hand stand, then turned half way round for the left.
+            let half = 190.0;
+            let (big, small) = (r.range(162.0, 167.0), r.range(98.0, 106.0));
+            let turns = (big - small) / r.range(45.5, 48.0);
+            let tall = r.range(1.3, 1.38);
+            let leave = PI - (big / half).acos();
+            let one: Vec<Vec2> = (0..=200)
+                .map(|i| {
+                    let t = i as f32 / 200.0;
+                    let a = leave - (1.0 - t) * turns * TAU;
+                    let m = small + (big - small) * t;
+                    vec2(half + a.cos() * m, a.sin() * m * tall)
+                })
+                .collect();
+            let o = pos2(400.0, 300.0);
+            let p: Vec<Pos2> = one.iter().map(|q| o + *q).chain(one.iter().rev().map(|q| o - *q)).collect();
+            (vec![smooth(&p, 12.0, 2)], Mount::Twin(o + vec2(half, 0.0), o - vec2(half, 0.0)))
+        }
+        Shape::Star => {
+            let ph = r.range(0.0, TAU);
+            let m = vec2(r.range(340.0, 385.0), r.range(255.0, 285.0));
+            let tip = |i: i32| pos2(400.0, 300.0) + vec2((ph + i as f32 * 2.0 * TAU / 7.0).cos() * m.x, (ph + i as f32 * 2.0 * TAU / 7.0).sin() * m.y);
+            // (the last side breaks off half way, well clear of the gate)
+            let mut p: Vec<Pos2> = (0..7).map(tip).collect();
+            p[0] = p[0] + (p[1] - p[0]) * 0.06;
+            p.push(p[6] + (tip(7) - p[6]) * r.range(0.48, 0.54));
+            (vec![smooth(&p, 24.0, 3)], Mount::Fixed(pos2(400.0, 300.0)))
+        }
+        Shape::Braid => {
+            let amp = r.range(118.0, 134.0);
+            let y = amp + r.range(46.0, 54.0);
+            let wave = |u: f32, s: f32| pos2(80.0 + 640.0 * u, y + s * amp * (u * 2.0 * TAU).cos());
+            let mut p: Vec<Pos2> = (0..=160).map(|i| wave(i as f32 / 160.0, -1.0)).collect();
+            let (hi, lo) = (pos2(756.0, y - amp), pos2(756.0, y + amp));
+            p.extend(bend(pos2(720.0, hi.y), hi, lo, 34.0));
+            p.extend(bend(hi, lo, pos2(720.0, lo.y), 34.0));
+            p.extend((0..=160).rev().map(|i| wave(i as f32 / 160.0, 1.0)));
+            // and once more underneath
+            let low = y + amp + r.range(88.0, 104.0);
+            let dip = r.range(8.0, 24.0);
+            let (hi, lo) = (pos2(44.0, y + amp), pos2(44.0, low));
+            p.extend(bend(pos2(80.0, hi.y), hi, lo, 34.0));
+            p.extend(bend(hi, lo, pos2(90.0, lo.y), 34.0));
+            p.extend((0..=60).map(|i| i as f32 / 60.0).map(|u| pos2(90.0 + 655.0 * u, low - dip * (u * 2.0 * TAU).sin())));
+            (vec![smooth(&p, 10.0, 2)], Mount::Rail { y: 545.0, x0: 50.0, x1: 750.0 })
+        }
         Shape::Boss => {
             // Rows with open columns at the sides, so there is always a way up to the boss.
             let a = r.range(-25.0, 25.0);
@@ -312,6 +477,7 @@ fn attempt(shape: Shape, r: &mut Rng) -> (Vec<Vec<Pos2>>, Mount) {
             ];
             (vec![smooth(&p, 24.0, 3)], Mount::Rail { y: 548.0, x0: 60.0, x1: 740.0 })
         }
+        _ => crate::shapes::draw(shape, r),
     }
 }
 
@@ -323,6 +489,7 @@ fn mirror_mount(m: Mount, fx: bool, fy: bool) -> Mount {
     match m {
         Mount::Fixed(p) => Mount::Fixed(mirror(p, fx, fy)),
         Mount::Twin(a, b) => Mount::Twin(mirror(a, fx, fy), mirror(b, fx, fy)),
+        Mount::Column { x, y0, y1 } if fx => Mount::Column { x: W - x, y0, y1 },
         m => m,
     }
 }
@@ -413,7 +580,7 @@ pub fn build(shape: Shape, seed: u64) -> Result<(Vec<Path>, Mount, u32), String>
         let mut r = Rng::new(seed.wrapping_mul(7919).wrapping_add(n as u64 * 104_729 + 17));
         let (raw, mut mount) = attempt(shape, &mut r);
         let fx = r.chance(0.5);
-        let fy = r.chance(0.5) && matches!(mount, Mount::Fixed(_) | Mount::Twin(..));
+        let fy = r.chance(0.5) && matches!(mount, Mount::Fixed(_) | Mount::Twin(..)) && !shape.upright();
         mount = mirror_mount(mount, fx, fy);
         let mut ok = true;
         let mut paths = vec![];
@@ -422,7 +589,7 @@ pub fn build(shape: Shape, seed: u64) -> Result<(Vec<Path>, Mount, u32), String>
             if let Err(e) = find_tunnels(&mut p) {
                 last = e;
                 ok = false;
-            } else if p.tunnels.is_empty() == (shape == Shape::Loops) {
+            } else if p.tunnels.is_empty() == shape.crosses() {
                 last = "wrong number of crossings".into();
                 ok = false;
             }

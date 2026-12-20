@@ -32,20 +32,21 @@ const NAMES: [[&str; PER_WORLD]; WORLDS] = [
     ["Gas Giant", "Slow Spiral", "Debris Field", "Nebula Bloom", "Cargo Run", "Quiet Sector", "Two Wrecks", "Tangled Drift", "Split Current", "Deep Fog"],
     ["Ion Petals", "Violet Coil", "Flak Wall", "Broadside", "Patrol Route", "Blind Corner", "Two Beacons", "Dogfight", "Crossfire", "Last Stand"],
     ["Fault Lines", "Glass Coil", "Starburst", "Fragments", "Crystal Run", "Cut Corner", "Two Mirrors", "Broken Orbit", "Twin Fractures", "Heart of Glass"],
-    ["Cold Start", "Ice Ring", "Frost Flower", "Glacier Drift", "Sled Run", "Cold Corner", "Two Lanterns", "Polar Lights", "Split Ice", "Absolute Zero"],
+    ["Cold Start", "Frozen Eye", "Frost Flower", "Glacier Drift", "Sled Run", "Cold Corner", "Two Lanterns", "Polar Lights", "Split Ice", "Absolute Zero"],
     ["Penumbra", "Dark Matter", "Corona", "Shadow Corner", "Accretion Line", "Gravity Wall", "Binary Star", "Solar Loops", "Twin Flares", "Event Horizon"],
 ];
 
-/// Which kind of track each level uses. Every world opens gently and ends on something big.
+/// Which track each level uses: no two levels share one. Every world opens gently and ends
+/// on something big.
 const PLAN: [[Shape; PER_WORLD]; WORLDS] = {
     use Shape::*;
     [
-        [Spiral, Spiral, Flower, Switchback, Snake, Corner, Twin, Loops, Double, Polygon],
-        [Polygon, Spiral, Switchback, Flower, Snake, Corner, Twin, Loops, Double, Switchback],
-        [Flower, Spiral, Polygon, Switchback, Snake, Corner, Twin, Loops, Sides, Spiral],
-        [Switchback, Spiral, Flower, Polygon, Snake, Corner, Twin, Loops, Double, Flower],
-        [Spiral, Polygon, Flower, Switchback, Snake, Corner, Twin, Loops, Sides, Polygon],
-        [Polygon, Switchback, Flower, Corner, Snake, Switchback, Twin, Loops, Double, Spiral],
+        [Spiral, Dome, Flower, Switchback, Snake, Corner, Twin, Sling, Double, Drop],
+        [Offset, Disc, Rock, Wreath, Chevron, Fan, Stack, Coaster, SplitRows, Box],
+        [Trefoil, Tilt, Bastion, Broadside, Fingers, Notch, Between, Coils, Sides, Diamond],
+        [BrokenBox, Triangle, Burst, Cog, Zigzag, Diagonal, Mirror, Star, Halves, Heart],
+        [Hex, Eye, Petals, Horseshoe, Funnel, Steps, Peanut, Braid, HalfRings, Zero],
+        [Rainbow, Rows, Rays, Waves, Maze, Wall, Eight, Loops, Flares, Disk],
     ]
 };
 
@@ -120,6 +121,21 @@ pub struct Level {
     pub tries: u32,
 }
 
+/// Some layouts are harder to cover than others, so they run slower. (Tuned with --selftest
+/// to stay close to how hard each level was before it had its own track.)
+fn pace(shape: Shape) -> f32 {
+    match shape {
+        Shape::Fan => 0.71,
+        Shape::Mirror | Shape::Fingers => 0.77,
+        Shape::Halves => 0.82,
+        Shape::Rays => 0.85,
+        Shape::Trefoil | Shape::Between => 0.9,
+        Shape::Eye | Shape::Waves | Shape::Zero | Shape::Steps => 0.93,
+        Shape::Bastion | Shape::Tilt | Shape::Rows | Shape::Rainbow => 0.95,
+        _ => 1.0,
+    }
+}
+
 impl Level {
     pub fn load(id: LevelId) -> Result<Level, String> {
         let (shape, seed, t) = match id {
@@ -135,12 +151,12 @@ impl Level {
         if many {
             speed *= 0.60 - 0.06 * t;
         }
-        if shape == Shape::Loops {
+        if shape.crosses() || shape == Shape::Coils {
             speed *= 0.9 - 0.12 * t;
-        }
-        if shape == Shape::Snake {
+        } else if matches!(mount, Mount::Rail { .. }) {
             speed *= 0.9;
         }
+        speed *= pace(shape);
         if boss {
             speed = 34.0 + 12.0 * t;
         }
@@ -165,5 +181,18 @@ impl Level {
         }
         debug_assert!(length > 0.0);
         Ok(Level { id, shape, paths, mount, colors, speed, target, repeat, par, comets, tries })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_two_levels_share_a_track() {
+        let all: Vec<Shape> = PLAN.iter().flatten().copied().collect();
+        for (i, s) in all.iter().enumerate() {
+            assert!(!all[..i].contains(s), "{s:?} is used twice");
+        }
     }
 }

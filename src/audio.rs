@@ -6,7 +6,7 @@ use std::cell::RefCell;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Sfx {
-    Fire, Swap, Click, Pop, Chime, Boom, Power, Comet, CometHit, Full, Win, Lose, Doom, Hit, Block, Spit, Hex, Beam, Tap, Star, BossDown,
+    Fire, Swap, Click, Pop, Chime, Boom, Power, Comet, CometHit, Full, Win, Lose, Doom, Hit, Block, Spit, Hex, Beam, Tap, Star, BossDown, Rocket, Splat,
 }
 
 pub enum Msg {
@@ -279,6 +279,8 @@ impl Player {
                 Sfx::Chime => self.fx(&self.combo, vol),
                 Sfx::Star => self.fx(&self.combo, vol * 0.8),
                 Sfx::Boom => self.fx(&self.boom, vol),
+                Sfx::Rocket => self.fx(&self.missile, vol),
+                Sfx::Splat => self.fx(&self.splat, vol),
                 Sfx::Power => self.fx(&self.power, vol * 0.8),
                 Sfx::Comet => self.fx(&self.coin_in, vol),
                 Sfx::CometHit => self.fx(&self.power_in, vol),
