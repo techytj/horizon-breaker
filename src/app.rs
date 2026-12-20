@@ -8,16 +8,20 @@ use crate::levels::{Level, LevelId, PER_WORLD, WORLD, WORLDS};
 use crate::pad::Frame;
 use crate::path::{Mount, Path, H, W};
 use crate::rng;
-use crate::save::{perk_cost, Best, Save};
+use crate::save::{perk_cost, Best, Players, Save};
 use crate::update::{self, Phase as Up, Updater};
+use crate::victory::{Kind, Run};
 use crate::view::{self, body, shade_text, sprite, strong, title_font, Assets, Fx, View, CREAM, ICE};
 use egui::{
     self, pos2, text::LayoutJob, vec2, Align2, Color32, FontId, Key, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, TextFormat, Ui, Vec2,
 };
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
+
+#[path = "people.rs"]
+mod people;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mode {
@@ -29,6 +33,15 @@ pub enum Mode {
 }
 
 impl Mode {
+    fn kind(self) -> Kind {
+        match self {
+            Mode::Journey => Kind::Journey,
+            Mode::Endless => Kind::Endless,
+            Mode::Trial => Kind::Trial,
+            Mode::Iron => Kind::Iron,
+            Mode::Rush => Kind::Rush,
+        }
+    }
     const ALL: [Mode; 5] = [Mode::Journey, Mode::Endless, Mode::Trial, Mode::Iron, Mode::Rush];
     fn name(self) -> &'static str {
         match self {
@@ -60,6 +73,10 @@ enum Screen {
     Settings,
     Controls,
     Help,
+    Victories,
+    Players,
+    /// Naming a player.
+    Name(usize),
     Play,
 }
 
@@ -70,6 +87,7 @@ struct Play {
     acc: f32,
     paused: bool,
     worst: f32,
+    run: Run,
     /// Stars won and whether this was a best, worked out once when the level ends.
     result: Option<Outcome>,
     end_t: f32,
@@ -100,7 +118,18 @@ pub struct Opts {
 pub struct App {
     a: Assets,
     pub audio: Audio,
+    /// The progress of whoever is playing, and everyone's as last saved.
     save: Save,
+    slot: usize,
+    players: Players,
+    /// The player about to be erased, if they say so.
+    forget: Option<usize>,
+    /// The name being typed.
+    name: String,
+    /// The group of victories on show.
+    group: usize,
+    toasts: VecDeque<people::Toast>,
+    toast_t: f32,
     screen: Screen,
     back: Screen,
     play: Option<Play>,
@@ -148,7 +177,9 @@ const DIM: C3 = hex(0x9FB0C8);
 impl App {
     pub fn new(ctx: &egui::Context, a: Assets, opts: Opts) -> App {
         let quiet = opts.shot.is_some() || !opts.tour.is_empty();
-        let mut save = if opts.unlock { Save::default() } else { Save::load() };
+        let players = crate::save::folder().filter(|_| !opts.unlock).map_or_else(Players::blank, |d| Players::load(&d));
+        let slot = players.last;
+        let mut save = players.saves[slot].clone().unwrap_or_default();
         if opts.unlock {
             save.open = crate::save::STOPS - 1;
             for (i, b) in save.best.iter_mut().enumerate() {
@@ -173,6 +204,13 @@ impl App {
             run_score: save.run_score,
             run_time: 0.0,
             save,
+            slot,
+            players,
+            forget: None,
+            name: String::new(),
+            group: 0,
+            toasts: VecDeque::new(),
+            toast_t: 0.0,
             maps: HashMap::new(),
             time: 0.0,
             fade: 0.0,
@@ -199,6 +237,11 @@ impl App {
             cost: vec![],
             tour_wait: 1.0,
         };
+        if app.opts.unlock {
+            app.sample();
+        }
+        // (progress from before there were victories counts too)
+        app.award();
         if !quiet && app.save.fullscreen {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
         }
@@ -224,6 +267,19 @@ impl App {
             "perks" => self.screen = Screen::Perks,
             "settings" => self.screen = Screen::Settings,
             "controls" => self.screen = Screen::Controls,
+            "victories" => {
+                self.screen = Screen::Victories;
+                self.group = n.min(4);
+            }
+            "players" => self.screen = Screen::Players,
+            "name" => self.screen = Screen::Name(n.min(2)),
+            "toast" => {
+                if n >= 10 {
+                    self.start(LevelId::Normal(0, 5), Mode::Journey);
+                }
+                self.toasts.push_back(people::Toast::One(n));
+                self.toast_t = 1.0;
+            }
             "help" => {
                 self.screen = Screen::Help;
                 self.help_page = n;
@@ -288,8 +344,12 @@ impl App {
         self.confirm_reset = false;
         self.confirm_quit = false;
         self.listen = None;
+        self.forget = None;
         if s != Screen::Play {
-            self.play = None;
+            // (leaving a game half way keeps what was counted in it)
+            if self.play.take().is_some() {
+                self.store();
+            }
             self.audio.send(Msg::Scene);
             self.audio.send(Msg::Danger(0.0));
         }
@@ -298,12 +358,6 @@ impl App {
     /// Closing the game.
     pub fn leave(&mut self) {
         self.store();
-    }
-
-    fn store(&mut self) {
-        if self.opts.shot.is_none() && !self.opts.unlock {
-            self.save.store();
-        }
     }
 
     fn start(&mut self, id: LevelId, mode: Mode) {
@@ -325,6 +379,7 @@ impl App {
             acc: 0.0,
             paused: false,
             worst: 0.0,
+            run: Run::default(),
             result: None,
             end_t: 0.0,
         });
@@ -433,8 +488,10 @@ impl App {
                 }
             }
         }
+        p.run.done(p.mode.kind(), &p.game, p.worst, &mut self.save.tally);
         p.result = Some(o);
         self.store();
+        self.award();
     }
 
     fn next_level(&mut self) {
@@ -460,10 +517,10 @@ impl App {
         match *e {
             Ev::Fire(Load::Laser(_)) => a.play(Sfx::Beam, 1.0, 0.7),
             Ev::Fire(Load::Rockets) => a.play(Sfx::Rocket, 1.0, 0.9),
-            Ev::Painted(..) => {}
+            Ev::Painted(..) | Ev::Hit(..) => {}
             Ev::Splash(..) => a.play(Sfx::Splat, 1.0, 0.9),
             Ev::Fire(_) => a.play(Sfx::Fire, 1.0, 0.6),
-            Ev::Swap => a.play(Sfx::Swap, 1.0, 0.7),
+            Ev::Swap | Ev::Hop => a.play(Sfx::Swap, 1.0, 0.7),
             Ev::Insert(_) | Ev::Clack(_) => a.play(Sfx::Click, 1.0, 0.6),
             Ev::Match { combo, n, .. } => {
                 a.play(Sfx::Pop, tone(combo), 0.9);
@@ -519,11 +576,15 @@ impl App {
             Screen::Settings => self.settings(ui, r),
             Screen::Controls => self.controls(ui, r),
             Screen::Help => self.help(ui, r),
+            Screen::Victories => self.victories(ui, r),
+            Screen::Players => self.people(ui, r),
+            Screen::Name(n) => self.naming(ui, r, n),
             Screen::Play => self.playing(ui, r, dt),
         }
         if self.fade < 1.0 {
             ui.painter().rect_filled(r, 0.0, Color32::from_black_alpha((255.0 * (1.0 - self.fade)) as u8));
         }
+        self.toast(ui, r, dt);
         if let Some(e) = &self.error {
             ui.painter().text(r.center_bottom() - vec2(0.0, 12.0), Align2::CENTER_BOTTOM, format!("That track couldn't be opened: {e}"), body(14.0), col(hex(0xFFB0A0)));
         }
@@ -616,7 +677,7 @@ impl App {
 
         let x = if tall { r.center().x } else { r.left() + (r.width() * 0.075).max(28.0 * u) };
         let al = if tall { Align2::CENTER_CENTER } else { Align2::LEFT_CENTER };
-        let y = if tall { r.top() + r.height() * 0.535 } else { r.center().y - 168.0 * u };
+        let y = if tall { r.top() + r.height() * 0.535 } else { r.center().y - 172.0 * u };
         for (i, (t, c)) in [("HORIZON", CREAM), ("BREAKER", ICE)].into_iter().enumerate() {
             let at = pos2(x, y - (56.0 - 62.0 * i as f32) * u);
             let f = title_font(60.0 * u);
@@ -624,6 +685,9 @@ impl App {
             spaced(&p, at, al, t, f, 5.0 * u, col(c));
         }
         p.text(pos2(x, y + if tall { 46.0 } else { 62.0 } * u), al, "Hold the line at the edge of space", body(if tall { 15.0 } else { 18.0 } * u), col(DIM));
+
+        let who = format!("{}   {} of {} victories", self.save.called(self.slot), crate::victory::count(&self.save), crate::victory::ALL.len());
+        p.text(pos2(x, y - 112.0 * u), al, who, strong(15.0 * u), col(ICE));
 
         let w = if tall { (r.width() - 48.0 * u).min(340.0 * u) } else { 300.0 * u };
         let h = (50.0 * u).max(44.0);
@@ -639,7 +703,15 @@ impl App {
         }
         top += h * 1.12 + 10.0 * u;
         let half = (w - 10.0 * u) / 2.0;
-        let items: [(&str, Screen); 5] = [("Adventure", Screen::Map(Mode::Journey)), ("Modes", Screen::Modes), ("Workshop", Screen::Perks), ("How to play", Screen::Help), ("Settings", Screen::Settings)];
+        let items = [
+            ("Adventure", Screen::Map(Mode::Journey)),
+            ("Modes", Screen::Modes),
+            ("Workshop", Screen::Perks),
+            ("Victories", Screen::Victories),
+            ("Players", Screen::Players),
+            ("How to play", Screen::Help),
+            ("Settings", Screen::Settings),
+        ];
         for (i, (t, s)) in items.into_iter().enumerate() {
             let q = Rect::from_min_size(pos2(left + (i % 2) as f32 * (half + 10.0 * u), top + (i / 2) as f32 * (h + 10.0 * u)), vec2(half, h));
             if self.button(ui, q, t, Look::Glass, true) {
@@ -648,7 +720,7 @@ impl App {
                 self.go(s);
             }
         }
-        let q = Rect::from_min_size(pos2(left + half + 10.0 * u, top + 2.0 * (h + 10.0 * u)), vec2(half, h));
+        let q = Rect::from_min_size(pos2(left + half + 10.0 * u, top + 3.0 * (h + 10.0 * u)), vec2(half, h));
         if self.button(ui, q, "Quit", Look::Glass, true) {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
         }
@@ -1038,6 +1110,7 @@ impl App {
             self.save.perks[i] += 1;
             self.audio.play(Sfx::Power, 1.0, 1.0);
             self.store();
+            self.award();
         }
     }
 
@@ -1122,14 +1195,15 @@ impl App {
         let h = (46.0 * u).max(44.0);
         let y = box_.bottom() + 22.0 * u;
         if self.confirm_reset {
-            ui.painter().text(pos2(area.center().x, y + 8.0 * u), Align2::CENTER_CENTER, "Erase all stars, times and progress? This can't be undone.", body(14.5 * u), col(CREAM));
+            ui.painter().text(pos2(area.center().x, y + 8.0 * u), Align2::CENTER_CENTER, format!("Erase all of {}'s stars, times and victories? This can't be undone.", self.save.called(self.slot)), body(14.5 * u), col(CREAM));
             let y = y + 28.0 * u;
             if self.button(ui, Rect::from_min_size(pos2(area.center().x - 170.0 * u, y), vec2(160.0 * u, h)), "Keep it", Look::Main, true) {
                 self.confirm_reset = false;
             }
             if self.button(ui, Rect::from_min_size(pos2(area.center().x + 10.0 * u, y), vec2(160.0 * u, h)), "Erase", Look::Glass, true) {
                 let old = self.save.clone();
-                self.save = Save { music: old.music, sfx: old.sfx, glass: old.glass, calm: old.calm, fullscreen: old.fullscreen, controls: old.controls, ..Save::default() };
+                self.save = Save { music: old.music, sfx: old.sfx, glass: old.glass, calm: old.calm, fullscreen: old.fullscreen, controls: old.controls, name: old.name, ..Save::default() };
+                self.toasts.clear();
                 self.run_score = 0;
                 self.world = 0;
                 self.confirm_reset = false;
@@ -1454,6 +1528,10 @@ impl App {
             for e in &ev {
                 p.fx.event(e, &p.game);
                 self.sounds(e);
+            }
+            if !ev.is_empty() && !self.opts.bench {
+                p.run.see(&ev, &p.game, &mut self.save.tally);
+                self.award();
             }
             p.fx.step(dt, &p.game);
             let calm = matches!(p.game.phase, Phase::Won | Phase::Lost | Phase::Sweep);
@@ -1895,7 +1973,7 @@ impl App {
             "shot" => self.shots.push(arg.to_string()),
             "say" => {
                 let g = self.play.as_ref().map(|p| format!("{:?} {} {:?} score {} swap {}/{} shots {}", p.mode, p.game.level.id.label(), p.game.phase, p.game.score, p.game.cur, p.game.next, p.game.shots.len()));
-                println!("{arg}: {:?} {} | stars {} open {} lives {} spent {}", self.screen, g.unwrap_or_default(), self.save.stars(), self.save.open, self.save.lives, self.save.spent());
+                println!("{arg}: {:?} {} | {} in {}, victories {} marbles {} | stars {} open {} lives {} spent {}", self.screen, g.unwrap_or_default(), self.save.called(self.slot), self.slot + 1, crate::victory::count(&self.save), self.save.tally.marbles, self.save.stars(), self.save.open, self.save.lives, self.save.spent());
             }
             _ => println!("unknown step {step}"),
         }

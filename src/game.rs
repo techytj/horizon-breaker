@@ -201,6 +201,10 @@ pub enum Ev {
     Frozen(Pos2),
     Fire(Load),
     Swap,
+    /// The cannon moved to the other pad.
+    Hop,
+    /// A special shot landed, and cleared this many marbles.
+    Hit(Load, u32),
     Insert(Pos2),
     Pop(Pos2, u8),
     Match { p: Pos2, n: usize, combo: u32, pts: u32 },
@@ -439,7 +443,7 @@ impl Game {
         if let Some(p) = self.other_stand() {
             self.pos = p;
             self.twin ^= 1;
-            self.events.push(Ev::Swap);
+            self.events.push(Ev::Hop);
         }
     }
 
@@ -697,7 +701,9 @@ impl Game {
         self.events.push(Ev::Got(p, at));
         let k = 1.0 + 0.2 * self.perks.strength as f32;
         match p {
-            Power::Bomb => self.blast(at, 88.0 * (1.0 + 0.1 * self.perks.strength as f32)),
+            Power::Bomb => {
+                self.blast(at, 88.0 * (1.0 + 0.1 * self.perks.strength as f32));
+            }
             Power::Slow => self.slow = 8.0 * k,
             Power::Reverse => self.reverse = 2.6 * k,
             Power::Aim => self.aim = 12.0 * k,
@@ -759,10 +765,11 @@ impl Game {
         }
     }
 
-    fn blast(&mut self, at: Pos2, r: f32) {
+    fn blast(&mut self, at: Pos2, r: f32) -> u32 {
         self.events.push(Ev::Blast(at, r));
         let n = self.clear_where(|_, p| p.distance(at) < r);
         self.add(n * 10);
+        n
     }
 
     fn hurt_boss(&mut self, at: Pos2, k: f32) {
@@ -1063,8 +1070,13 @@ impl Game {
             if let Some((_, ti, i)) = best {
                 let s = self.shots.remove(k);
                 match s.kind {
-                    Load::Cannon => self.blast(p, 78.0 * (1.0 + 0.1 * self.perks.strength as f32)),
-                    Load::Rockets => self.blast(p, 56.0 * (1.0 + 0.1 * self.perks.strength as f32)),
+                    Load::Cannon => {
+                        self.blast(p, 78.0 * (1.0 + 0.1 * self.perks.strength as f32));
+                    }
+                    Load::Rockets => {
+                        let n = self.blast(p, 56.0 * (1.0 + 0.1 * self.perks.strength as f32));
+                        self.events.push(Ev::Hit(s.kind, n));
+                    }
                     Load::Paint => self.paint(p, ti, i),
                     Load::Lightning => {
                         let c = self.tracks[ti].balls[i].c;
@@ -1076,6 +1088,7 @@ impl Game {
                         }
                         let n = self.clear_where(|b, _| b.c == c);
                         self.add(n * 10);
+                        self.events.push(Ev::Hit(s.kind, n));
                     }
                     _ => self.insert(s, ti, i),
                 }

@@ -42,6 +42,7 @@ mod space;
 mod synth;
 mod tex;
 mod update;
+mod victory;
 mod view;
 
 use macroquad::prelude::*;
@@ -303,7 +304,8 @@ async fn play() {
     let assets = view::Assets::new(&gui.ctx, big, bosses, gun, badges);
     let shot = arg("--screenshot");
     let tour = arg("--tour").and_then(|f| std::fs::read_to_string(f).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default();
-    let opts = app::Opts { shot: shot.clone(), scene: arg("--scene"), demo: arg("--demo").and_then(|s| s.parse().ok()).unwrap_or(0.0), unlock: flag("--unlock") || quiet, bench: benching(), tour };
+    let opts = app::Opts { shot: shot.clone(), scene: arg("--scene"), demo: arg("--demo").and_then(|s| s.parse().ok()).unwrap_or(0.0), // (HB_KEEP lets a scripted tour save, to test that; give it a folder of its own)
+        unlock: flag("--unlock") || (quiet && diag::setting("keep").is_none()), bench: benching(), tour };
     let touring = !opts.tour.is_empty();
     let mut app = app::App::new(&gui.ctx, assets, opts);
     let mut board = board::Board::new(tex, menu_sky());
