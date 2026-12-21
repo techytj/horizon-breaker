@@ -9,20 +9,20 @@ pub fn midi(m: f32) -> f32 {
     440.0 * 2f32.powf((m - 69.0) / 12.0)
 }
 
-struct Rng(u32);
+pub(crate) struct Rng(pub(crate) u32);
 impl Rng {
-    fn next(&mut self) -> f32 {
+    pub(crate) fn next(&mut self) -> f32 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 17;
         self.0 ^= self.0 << 5;
         (self.0 & 0xffffff) as f32 / 16777216.0
     }
-    fn noise(&mut self) -> f32 {
+    pub(crate) fn noise(&mut self) -> f32 {
         self.next() * 2.0 - 1.0
     }
 }
 
-fn n(secs: f32) -> usize {
+pub(crate) fn n(secs: f32) -> usize {
     (secs * SR) as usize
 }
 
@@ -54,7 +54,7 @@ pub fn marimba(f: f32, len: f32) -> Vec<f32> {
 }
 
 /// Crystal FM bell: inharmonic shimmer with a long, clean ring.
-fn bell(f: f32, len: f32, decay: f32) -> Vec<f32> {
+pub(crate) fn bell(f: f32, len: f32, decay: f32) -> Vec<f32> {
     (0..n(len))
         .map(|i| {
             let t = i as f32 / SR;
@@ -69,7 +69,7 @@ fn bell(f: f32, len: f32, decay: f32) -> Vec<f32> {
 }
 
 /// Electronic tom: deep pitch-dive sine with a short FM bite.
-fn log_drum(f: f32, len: f32) -> Vec<f32> {
+pub(crate) fn log_drum(f: f32, len: f32) -> Vec<f32> {
     let mut ph = 0.0;
     (0..n(len))
         .map(|i| {
@@ -82,7 +82,7 @@ fn log_drum(f: f32, len: f32) -> Vec<f32> {
 }
 
 /// Punchy modern kick: click transient, fast pitch drop, round sub tail, light saturation.
-fn kick(len: f32) -> Vec<f32> {
+pub(crate) fn kick(len: f32) -> Vec<f32> {
     let mut ph = 0.0;
     (0..n(len))
         .map(|i| {
@@ -113,7 +113,7 @@ fn shaker(rng: &mut Rng, len: f32, bright: f32) -> Vec<f32> {
 }
 
 /// Reese bass: two detuned saws through a low-pass, a clean sine sub underneath.
-fn bass(f: f32, len: f32) -> Vec<f32> {
+pub(crate) fn bass(f: f32, len: f32) -> Vec<f32> {
     let (mut p1, mut p2) = (0.0f32, 0.5f32);
     let (mut lo, mut bp) = (0.0f32, 0.0f32);
     (0..n(len))
@@ -200,7 +200,7 @@ fn reverb(x: &[f32], size: f32, tail: usize) -> Vec<f32> {
 }
 
 /// Remove DC and sub-audible rumble (one-pole high-pass at `fc` Hz).
-fn highpass(x: &mut [f32], fc: f32) {
+pub(crate) fn highpass(x: &mut [f32], fc: f32) {
     let a = 1.0 / (1.0 + TAU * fc / SR);
     let (mut px, mut py) = (0.0, 0.0);
     // warm the filter on the tail first, so a looping buffer has no seam click
@@ -277,7 +277,7 @@ fn pad(f: f32, len: f32) -> Vec<f32> {
 }
 
 /// PolyBLEP correction for a saw edge (removes aliasing).
-fn poly_blep(p: f32, dt: f32) -> f32 {
+pub(crate) fn poly_blep(p: f32, dt: f32) -> f32 {
     if p < dt {
         let x = p / dt;
         x + x - x * x - 1.0
@@ -290,7 +290,7 @@ fn poly_blep(p: f32, dt: f32) -> f32 {
 }
 
 /// Soft FM electric-piano key: warm bell-tone attack, smooth sustain.
-fn mallet(f: f32, len: f32) -> Vec<f32> {
+pub(crate) fn mallet(f: f32, len: f32) -> Vec<f32> {
     (0..n(len))
         .map(|i| {
             let t = i as f32 / SR;
@@ -303,7 +303,7 @@ fn mallet(f: f32, len: f32) -> Vec<f32> {
 }
 
 /// Cinematic sub hit: a huge low boom with a distorted body and a dark noise crack.
-fn taiko(len: f32) -> Vec<f32> {
+pub(crate) fn taiko(len: f32) -> Vec<f32> {
     let mut ph = 0.0;
     let mut r = Rng(77);
     let mut lp = 0.0;
@@ -319,7 +319,7 @@ fn taiko(len: f32) -> Vec<f32> {
 }
 
 /// Digital tick: a tiny FM blip.
-fn woodblock(len: f32) -> Vec<f32> {
+pub(crate) fn woodblock(len: f32) -> Vec<f32> {
     (0..n(len))
         .map(|i| {
             let t = i as f32 / SR;
@@ -484,11 +484,6 @@ pub fn compose_stem(song: &Song, stem: Stem) -> Vec<f32> {
         Stem::Danger => (0.2, 0.8),
     };
     seal_loop(sig, total, wet, gain)
-}
-
-pub fn island_song() -> Song {
-    // calm, open A minor: Am - Fmaj - C - G, at a relaxed pace
-    Song { bpm: 84.0, chords: [[57.0, 60.0, 64.0], [53.0, 57.0, 60.0], [48.0, 52.0, 55.0], [55.0, 59.0, 62.0]], boss: false, seed: 0x1234567 }
 }
 
 pub fn boss_song() -> Song {

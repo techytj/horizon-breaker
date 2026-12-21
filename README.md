@@ -26,6 +26,8 @@ clear the chain before it crosses the horizon.
 - **Unbroken:** ten new tracks, one life.
 - **Boss Run:** all six bosses, back to back, on the clock.
 
+Each of the six worlds has its own song, and the music builds as a chain closes in on the hole.
+
 ## Power marbles
 
 | Marble | What it does |
@@ -70,8 +72,8 @@ meteors for glass marbles, and has a calm setting with less shaking.
 
 ## Install
 
-**Windows 10 / 11** (64-bit): run `HorizonBreaker-1.3.0-Setup.exe`, or unzip
-`HorizonBreaker-1.3.0-windows-portable.zip` and run `horizon-breaker.exe`. Windows
+**Windows 10 / 11** (64-bit): run `HorizonBreaker-1.4.0-Setup.exe`, or unzip
+`HorizonBreaker-1.4.0-windows-portable.zip` and run `horizon-breaker.exe`. Windows
 may warn about an unknown publisher: choose **More info > Run anyway**. Without an
 OpenGL graphics driver the game uses a bundled software renderer, which is slower.
 
@@ -81,23 +83,23 @@ isn't notarized by Apple, so the first time, click **Done** on the warning, then
 
 **Debian / Ubuntu** (Ubuntu 22.04 or newer, Debian 12 or newer):
 
-    sudo apt install ./horizon-breaker_1.3.0_amd64.deb
+    sudo apt install ./horizon-breaker_1.4.0_amd64.deb
 
 **Fedora** (the package isn't signed):
 
-    sudo rpm -U --nosignature ./horizon-breaker-1.3.0-1.x86_64.rpm
+    sudo rpm -U --nosignature ./horizon-breaker-1.4.0-1.x86_64.rpm
 
 **Arch Linux:**
 
-    sudo pacman -U horizon-breaker-1.3.0-1-x86_64.pkg.tar.zst
+    sudo pacman -U horizon-breaker-1.4.0-1-x86_64.pkg.tar.zst
 
 **Any other Linux:**
 
-    chmod +x HorizonBreaker-1.3.0-x86_64.AppImage
-    ./HorizonBreaker-1.3.0-x86_64.AppImage
+    chmod +x HorizonBreaker-1.4.0-x86_64.AppImage
+    ./HorizonBreaker-1.4.0-x86_64.AppImage
 
 **Android TV** (made for the Nvidia Shield): install
-`HorizonBreaker-1.3.0-android-tv.apk`. It needs a controller or the remote; phones
+`HorizonBreaker-1.4.0-android-tv.apk`. It needs a controller or the remote; phones
 aren't supported.
 
 The game can update itself from **Settings > Updates**.
@@ -118,5 +120,7 @@ Android.
 
 ## Credits
 
-All art and sound is made by the program itself. The only bundled files are two open
-fonts, with their licences in `assets/fonts`.
+All art and sound is made by the program itself. The bundled files are two open fonts,
+with their licences in `assets/fonts`, and the world songs in `assets/music`. The songs
+are composed by the game's own code (`src/music.rs`) and saved ahead of time with
+`tools/render-music.sh`, so they load instantly.

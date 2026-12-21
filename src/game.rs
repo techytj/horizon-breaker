@@ -1291,12 +1291,8 @@ impl Game {
     // ----- bosses -----
 
     fn shot_meets_boss(&mut self, p: Pos2, v: Vec2, kind: Load) -> bool {
+        // (the boss's own shots can't be shot down: marbles pass straight through them)
         let Some(b) = &mut self.boss else { return false };
-        if let Some(i) = b.shots.iter().position(|s| s.p.distance(p) < 27.0) {
-            let at = b.shots.remove(i).p;
-            self.events.push(Ev::BossBlock(at));
-            return true;
-        }
         let k = if kind == Load::Cannon { 2 } else { 1 };
         if let Some(w) = b.shutters.iter_mut().find(|w| w.hp > 0 && w.rect.expand(14.0).contains(p)) {
             w.hp = w.hp.saturating_sub(k);

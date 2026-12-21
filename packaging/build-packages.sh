@@ -133,6 +133,8 @@ windows() {
     W=/src/target/pkg/winstage; rm -rf $W; mkdir -p $W
     cp /src/target/pkg/win/x86_64-pc-windows-gnu/release/horizon-breaker.exe $W/
     cp /src/packaging/horizon-breaker.ico $W/
+    # the world songs sit once beside the game (both copies of the .exe read them from here)
+    mkdir -p $W/music && cp /src/assets/music/*.ogg $W/music/
     sed "s/$/\r/" /src/LICENSE > $W/LICENSE.txt
     sed "s/$/\r/" /src/assets/FONT-LICENSE.txt > $W/FONT-LICENSE.txt
     sed "s/$/\r/" /src/README.md > $W/README.txt
@@ -147,7 +149,7 @@ windows() {
     cp $W/horizon-breaker.exe $M/x/x64/opengl32.dll $M/x/x64/libgallium_wgl.dll $W/software/
     sed "s/$/\r/" /src/packaging/windows/MESA-NOTICE.txt > $W/software/MESA-NOTICE.txt
     makensis -V2 -DVERSION=$VERSION -DSRC=$W -DOUT=/src/dist/HorizonBreaker-${VERSION}-Setup.exe /src/packaging/windows/installer.nsi
-    (cd $W && zip -q -9 -r /src/dist/HorizonBreaker-${VERSION}-windows-portable.zip horizon-breaker.exe LICENSE.txt FONT-LICENSE.txt README.txt software)
+    (cd $W && zip -q -9 -r /src/dist/HorizonBreaker-${VERSION}-windows-portable.zip horizon-breaker.exe LICENSE.txt FONT-LICENSE.txt README.txt music software)
     chown -R '"$OWNER"' /src/dist /src/target/pkg/win /src/target/pkg/winstage
   '
 }

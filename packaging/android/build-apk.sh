@@ -71,7 +71,9 @@ EOF
 # 4. pack, align and sign
 sed -e "s/VERSION_CODE/$CODE/" -e "s/VERSION_NAME/$VERSION/" packaging/android/AndroidManifest.xml > "$W/AndroidManifest.xml"
 "$BT/aapt2" compile --dir "$W/res" -o "$W/res.zip"
-"$BT/aapt2" link -o "$W/base.apk" -I "$JAR" --manifest "$W/AndroidManifest.xml" "$W/res.zip"
+# the world songs go in once, as assets (the game reads them from there on Android)
+rm -rf "$W/assets" && mkdir -p "$W/assets/music" && cp assets/music/*.ogg "$W/assets/music/"
+"$BT/aapt2" link -o "$W/base.apk" -I "$JAR" --manifest "$W/AndroidManifest.xml" -A "$W/assets" "$W/res.zip"
 cp "$W/dex/classes.dex" "$W/apk/"
 (cd "$W/apk" && zip -q -r "$W/base.apk" classes.dex lib)
 "$BT/zipalign" -f -p 4 "$W/base.apk" "$W/aligned.apk"

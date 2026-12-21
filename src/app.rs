@@ -201,6 +201,7 @@ impl App {
         audio.send(Msg::Volume { music: save.music, sfx: save.sfx });
         audio.send(Msg::Scene);
         let world = (save.open / 11).min(WORLDS - 1);
+        audio.send(Msg::World(world));
         let mut app = App {
             a,
             audio,
@@ -720,6 +721,12 @@ impl App {
         let dt = ctx.input(|i| i.stable_dt).min(0.05);
         self.time += dt;
         self.fade = (self.fade + dt * 4.0).min(1.0);
+        // each world has its own song: the one being played, or the one on the map
+        match (&self.play, self.screen) {
+            (Some(p), _) => self.audio.send(Msg::World(p.game.level.id.world())),
+            (None, Screen::Map(_)) => self.audio.send(Msg::World(self.world)),
+            _ => {}
+        }
         self.frames += 1;
         self.walk(&ctx);
         self.hole = None;
@@ -1832,8 +1839,11 @@ impl App {
         p.text(pos2(hud.left() + pad, y - 7.0 * u), Align2::LEFT_CENTER, name, strong(15.5 * u), col(CREAM));
         let at = pos2(hud.left() + pad, y + 14.0 * u);
         if play.mode == Mode::Journey {
+            // lives: a small cannon for each try left
+            let label = p.text(at, Align2::LEFT_CENTER, "Lives", body(12.5 * u), col(DIM));
+            let cannon = self.a.cannon[self.a.glass as usize].id();
             for k in 0..self.save.lives as usize {
-                view::meteor(p, &self.a, k % 5, at + vec2(7.0 + k as f32 * 17.0, 0.0) * u, 7.0 * u, Color32::WHITE);
+                sprite(p, cannon, pos2(label.right() + (13.0 + k as f32 * 19.0) * u, at.y), 9.5 * u, 0.0, Color32::WHITE);
             }
         } else {
             let t = match play.mode {

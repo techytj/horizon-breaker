@@ -18,6 +18,7 @@ mod badge;
 mod bench;
 mod blackhole;
 mod finale;
+mod music;
 mod board;
 mod bosses;
 mod bot;
@@ -208,6 +209,12 @@ fn main() {
         std::process::exit(update::headless(arg("--update").as_deref() == Some("install")));
     }
     explain_crashes();
+    // --render-music <folder>: write every world song's stems as WAV (tools/render-music.sh
+    // turns them into the Ogg files the game ships with)
+    if let Some(dir) = arg("--render-music") {
+        music::render_all(std::path::Path::new(&dir));
+        return;
+    }
     if flag("--selftest") {
         std::process::exit(if bot::selftest() { 0 } else { 1 });
     }

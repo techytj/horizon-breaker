@@ -20,6 +20,8 @@ pub enum Msg {
     Glass(bool),
     /// The ending's own score, from its start (or stopped).
     Finale(bool),
+    /// Which world's song belongs to this screen.
+    World(usize),
 }
 
 #[derive(Default)]
@@ -33,6 +35,7 @@ struct Post {
     finale: bool,
     /// The ending's score is composed and loaded.
     ready: bool,
+    world: usize,
 }
 
 #[derive(Default)]
@@ -47,6 +50,7 @@ impl Audio {
             Msg::Danger(d) => p.danger = d,
             Msg::Glass(g) => p.glass = g,
             Msg::Finale(f) => p.finale = f,
+            Msg::World(w) => p.world = w.min(crate::levels::WORLDS - 1),
             Msg::Volume { music, sfx } => (p.music, p.sfx) = (music, sfx),
         }
     }
@@ -59,9 +63,15 @@ impl Audio {
 }
 
 pub struct Player {
-    island: [Sound; 3], // calm, tension, danger layers (same length, played in sync)
+    /// The song of the world on screen: calm, tension and danger layers (same length,
+    /// played in sync). Each world's song is written when it's first needed.
+    world: Option<(usize, [Sound; 3])>,
+    world_job: Option<(usize, std::thread::JoinHandle<[Vec<u8>; 3]>)>,
+    /// The last world's song, fading out under the new one.
+    fading: Vec<(Sound, f32)>,
+    xfade: bool,
     boss: [Sound; 3],
-    playing: Option<bool>, // Some(is_boss) while a set of layers runs
+    playing: Option<Tune>, // which set of layers runs
     layer_vol: [f32; 3],
     shoot: Sound,
     clacks: Vec<Sound>,
@@ -104,6 +114,12 @@ pub struct Player {
     finale_job: Option<std::thread::JoinHandle<Vec<u8>>>,
     finale: Option<Sound>,
     finale_on: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Tune {
+    Boss,
+    World(usize),
 }
 
 async fn load(samples: Vec<f32>) -> Sound {
@@ -193,8 +209,9 @@ impl Player {
             pops.push(load(fx.next().unwrap()).await);
             rock_pops.push(load(fx.next().unwrap()).await);
         }
-        // the six music stems are the heavy part: compose and encode them on worker threads
-        let jobs: Vec<_> = [island_song, boss_song]
+        // the boss music's stems are the heavy part: compose and encode them on worker threads
+        // (each world's own song is written when that world first appears)
+        let jobs: Vec<_> = [boss_song]
             .into_iter()
             .flat_map(|song| [Stem::Calm, Stem::Tension, Stem::Danger].map(move |st| std::thread::spawn(move || wav(&compose_stem(&song(), st)))))
             .collect();
@@ -207,7 +224,10 @@ impl Player {
             rock_clacks.push(load_sound_from_bytes(&wav_sr(&fx.next().unwrap(), SR_HI)).await.expect("sound"));
         }
         Player {
-            island: [stem(&mut music).await, stem(&mut music).await, stem(&mut music).await],
+            world: None,
+            world_job: None,
+            fading: vec![],
+            xfade: false,
             boss: [stem(&mut music).await, stem(&mut music).await, stem(&mut music).await],
             playing: None,
             layer_vol: [1.0, 0.0, 0.0],
@@ -272,6 +292,35 @@ impl Player {
             }
         }
         a.0.borrow_mut().ready = self.finale.is_some();
+        // fetch this world's song if it isn't here or on its way, and unpack it on worker threads
+        let want = a.0.borrow().world;
+        if self.world.as_ref().map(|w| w.0) != Some(want) && self.world_job.is_none() {
+            let oggs = crate::music::shipped(want).await;
+            self.world_job = Some((want, std::thread::spawn(move || crate::music::world_song_wavs(oggs))));
+        }
+        // a world's song is unpacked: load it, and fade over from the last one
+        if self.world_job.as_ref().is_some_and(|(_, j)| j.is_finished()) {
+            let (w, job) = self.world_job.take().unwrap();
+            let want = a.0.borrow().world;
+            if let (true, Ok(bytes)) = (w == want, job.join()) {
+                let mut v = vec![];
+                for b in &bytes {
+                    v.push(load_sound_from_bytes(b).await.expect("sound"));
+                }
+                let Ok(new) = <[Sound; 3]>::try_from(v) else { return };
+                crate::diag::log(&format!("music: world {} song ready ({} bytes)", w + 1, bytes.iter().map(|b| b.len()).sum::<usize>()));
+                if let Some((_, old)) = self.world.take() {
+                    if matches!(self.playing, Some(Tune::World(_))) {
+                        for (i, s) in old.into_iter().enumerate() {
+                            self.fading.push((s, self.layer_vol[i]));
+                        }
+                        self.playing = None;
+                        self.xfade = true;
+                    }
+                }
+                self.world = Some((w, new));
+            }
+        }
     }
 
     fn fx(&self, s: &Sound, vol: f32) {
@@ -350,20 +399,36 @@ impl Player {
             }
             return;
         }
-        if self.playing != Some(p.boss) {
-            self.stop_music();
-            for (i, s) in if p.boss { &self.boss } else { &self.island }.iter().enumerate() {
-                self.layer_vol[i] = if i == 0 { 1.0 } else { 0.0 };
-                play_sound(s, PlaySoundParams { looped: true, volume: self.layer_vol[i] * MUSIC_VOLUME * p.music });
+        let music = p.music;
+        self.fading.retain_mut(|(s, v)| {
+            *v -= dt * 0.5;
+            if *v <= 0.0 {
+                stop_sound(s);
+                return false;
             }
-            self.playing = Some(p.boss);
+            set_sound_volume(s, *v * MUSIC_VOLUME * music);
+            true
+        });
+        // the boss music, or the world's song (the last world's plays on while the next is written)
+        let target = if p.boss { Some(Tune::Boss) } else { self.world.as_ref().map(|w| Tune::World(w.0)) };
+        if self.playing != target {
+            self.stop_music();
+            if let Some(t) = target {
+                for (i, s) in self.set(t).iter().enumerate() {
+                    self.layer_vol[i] = if i == 0 && !self.xfade { 1.0 } else { 0.0 };
+                    play_sound(s, PlaySoundParams { looped: true, volume: self.layer_vol[i] * MUSIC_VOLUME * p.music });
+                }
+            }
+            self.xfade = false;
+            self.playing = target;
         }
         let rise = |a: f32, b: f32| {
             let t = ((p.danger - a) / (b - a)).clamp(0.0, 1.0);
             t * t * (3.0 - 2.0 * t)
         };
         let want = [1.0, rise(TENSION_START, TENSION_FULL).max(if p.boss { 0.45 } else { 0.0 }), rise(DANGER_START, DANGER_FULL)];
-        for (i, s) in if p.boss { &self.boss } else { &self.island }.iter().enumerate() {
+        let set = self.playing.map(|t| self.set(t));
+        for (i, s) in set.iter().flatten().enumerate() {
             let d = (want[i] - self.layer_vol[i]).clamp(-LAYER_FADE * dt, LAYER_FADE * dt);
             self.layer_vol[i] += d;
             set_sound_volume(s, self.layer_vol[i] * MUSIC_VOLUME * p.music);
@@ -377,9 +442,16 @@ impl Player {
         }
     }
 
+    fn set(&self, t: Tune) -> [Sound; 3] {
+        match (t, &self.world) {
+            (Tune::World(_), Some((_, w))) => w.clone(),
+            _ => self.boss.clone(),
+        }
+    }
+
     fn stop_music(&mut self) {
         if self.playing.take().is_some() {
-            for s in self.island.iter().chain(&self.boss) {
+            for s in self.boss.iter().chain(self.world.iter().flat_map(|w| w.1.iter())) {
                 stop_sound(s);
             }
         }
