@@ -1186,3 +1186,290 @@ pub fn wav_sr(samples: &[f32], rate: f32) -> Vec<u8> {
     }
     v
 }
+
+// ---------------------------------------------------------------- the ending
+fn shaped(mut x: Vec<f32>, f: impl Fn(f32) -> f32) -> Vec<f32> {
+    for (i, v) in x.iter_mut().enumerate() {
+        *v *= f(i as f32 / SR);
+    }
+    x
+}
+
+fn rise(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The ending's score, written to the marks in `finale.rs`: a drone that builds while
+/// the black hole rages, a swell sucked into its collapse, the burst, the sky cracking
+/// and shattering like glass, a light-speed run, then a warm theme for the credits and
+/// a tender close for the dedication. About a minute and a half, mono (widened later).
+pub fn finale_score() -> Vec<f32> {
+    let mut r = Rng(0x00F1_A1E5);
+    let total = n(97.0);
+    let mut dry = vec![0.0f32; total];
+    // what goes to the big hall
+    let mut hall = vec![0.0f32; total];
+    let at = |s: f32| n(s);
+
+    // ---- 0-8 s: the hole rages. A low D minor drone swells, a pulse quickens.
+    for (m, g) in [(26.0, 0.55), (38.0, 0.5), (45.0, 0.32), (50.0, 0.22), (53.0, 0.16), (56.0, 0.08)] {
+        let p = shaped(pad(midi(m), 8.2), |t| rise(0.0, 7.0, t).powf(1.3) * (1.0 - rise(7.75, 8.0, t)));
+        mix(&mut hall, 0, &p, g);
+    }
+    let rumble = shaped(whoosh(&mut r, 8.0, 50.0, 420.0, 0.25), |t| rise(0.5, 7.5, t) * (1.0 - rise(7.8, 8.0, t)));
+    mix(&mut dry, 0, &rumble, 0.9);
+    let mut beat_t: f32 = 0.6;
+    let mut gap = 0.95;
+    while beat_t < 7.7 {
+        let k = (beat_t / 7.7).powf(1.5);
+        mix(&mut dry, at(beat_t), &sub_drop(70.0, 38.0, 0.6, 6.0), 0.35 + 0.5 * k);
+        mix(&mut hall, at(beat_t), &log_drum(midi(33.0), 0.5), 0.2 + 0.3 * k);
+        beat_t += gap;
+        gap = (gap * 0.9).max(0.19);
+    }
+    // the collapse: everything rushes backwards into one point at 8.0
+    let mut swell = bell(midi(62.0), 2.0, 0.8);
+    mix(&mut swell, 0, &bell(midi(69.0), 2.0, 0.8), 0.8);
+    mix(&mut swell, 0, &bell(midi(74.0), 2.0, 0.8), 0.6);
+    mix(&mut swell, 0, &noise_burst(&mut r, 2.0, 0.35, 1.5), 0.9);
+    let swell = reversed(swell);
+    mix(&mut hall, at(8.0) - swell.len(), &swell, 0.55);
+    let up = shaped(sweep(70.0, 2400.0, 1.9, 0.0, 0.15), |t| rise(0.0, 1.85, t) * (1.0 - rise(1.84, 1.9, t)));
+    mix(&mut dry, at(6.1), &up, 0.22);
+    // a breath of silence just before the burst
+    for (i, v) in dry.iter_mut().zip(hall.iter_mut()).enumerate().take(at(8.0)).skip(at(7.84)) {
+        let k = 1.0 - rise(7.84, 7.97, i as f32 / SR);
+        *v.0 *= k;
+        *v.1 *= k;
+    }
+
+    // ---- 8.0: the singularity bursts
+    mix(&mut dry, at(8.0), &sub_drop(120.0, 30.0, 4.5, 0.8), 1.3);
+    mix(&mut dry, at(8.0), &kick(1.0), 0.8);
+    mix(&mut hall, at(8.0), &noise_burst(&mut r, 3.0, 0.55, 1.6), 0.7);
+    for (m, g) in [(74.0, 0.3), (81.0, 0.25), (86.0, 0.2), (93.0, 0.14), (98.0, 0.1)] {
+        mix(&mut hall, at(8.0), &bell(midi(m), 6.0, 0.7), g);
+    }
+    // awe: a wide D major chord opens up after it
+    for (m, g) in [(38.0, 0.4), (50.0, 0.3), (57.0, 0.24), (62.0, 0.2), (66.0, 0.16), (69.0, 0.12)] {
+        mix(&mut hall, at(8.2), &shaped(pad(midi(m), 3.4), |t| 1.0 - rise(2.2, 3.4, t)), g);
+    }
+
+    // ---- 8.45-10.6: cracks run through the sky, glass under strain
+    for k in 0..70 {
+        let u = (k as f32 / 70.0).powf(0.6);
+        let t = 8.45 + u * 2.1 + r.next() * 0.04;
+        let f = 2400.0 + r.next() * 5200.0;
+        mix(&mut hall, at(t), &bell(f, 0.35, 14.0 + r.next() * 10.0), 0.05 + 0.08 * u);
+        if k % 3 == 0 {
+            mix(&mut dry, at(t), &noise_burst(&mut r, 0.05, 0.6, 70.0), 0.12 + 0.15 * u);
+        }
+    }
+    let strain = shaped(whoosh(&mut r, 2.2, 900.0, 5000.0, 0.8), |t| rise(0.0, 2.1, t));
+    mix(&mut hall, at(8.45), &strain, 0.18);
+
+    // ---- 10.6: the sky shatters
+    mix(&mut dry, at(10.6), &sub_drop(90.0, 36.0, 2.5, 1.4), 0.9);
+    mix(&mut hall, at(10.6), &noise_burst(&mut r, 1.8, 0.8, 3.0), 0.55);
+    for k in 0..110 {
+        let t = 10.6 + (r.next().powf(2.0)) * 1.4;
+        let f = 1600.0 + r.next() * 7000.0;
+        let g = 0.16 * (1.0 - (t - 10.6) / 1.5) + 0.02;
+        mix(&mut hall, at(t), &bell(f, 0.6, 6.0 + r.next() * 12.0), g * if k < 20 { 1.4 } else { 1.0 });
+    }
+
+    // ---- 11.4-20: light speed. A driving arpeggio over Dm Bb F C at 120 beats a minute.
+    let jet = shaped(whoosh(&mut r, 9.0, 180.0, 4200.0, 0.55), |t| rise(0.0, 1.5, t) * (1.0 - rise(8.2, 9.0, t)));
+    mix(&mut dry, at(11.2), &jet, 0.5);
+    let chords: [[f32; 3]; 4] = [[50.0, 53.0, 57.0], [46.0, 50.0, 53.0], [53.0, 57.0, 60.0], [48.0, 52.0, 55.0]];
+    let six = 0.125;
+    for bar in 0..4 {
+        let t0 = 11.4 + bar as f32 * 2.0;
+        let ch = chords[bar];
+        for (m, g) in [(ch[0] - 12.0, 0.22), (ch[0], 0.16), (ch[1], 0.14), (ch[2], 0.14)] {
+            mix(&mut hall, at(t0), &pad(midi(m), 2.3), g);
+        }
+        let shape = [0, 1, 2, 4, 2, 1, 3, 5, 0, 2, 4, 5, 4, 2, 3, 1];
+        for (k, &s) in shape.iter().enumerate() {
+            let m = ch[s % 3] + 12.0 * (1 + s / 3) as f32;
+            let build = 0.5 + 0.5 * (bar as f32 / 3.0);
+            mix(&mut dry, at(t0 + k as f32 * six), &marimba(midi(m), 0.4), 0.13 * build * if k % 4 == 0 { 1.3 } else { 1.0 });
+        }
+        for k in 0..8 {
+            let t = t0 + k as f32 * 0.25;
+            mix(&mut dry, at(t), &bass(midi(ch[0] - 24.0), 0.24), 0.32);
+        }
+        for b in 0..4 {
+            let t = t0 + b as f32 * 0.5;
+            if bar >= 1 {
+                mix(&mut dry, at(t), &kick(0.4), 0.5);
+            }
+            mix(&mut dry, at(t + 0.25), &shaker(&mut r, 0.08, 0.6), 0.25 + 0.1 * bar as f32);
+            if bar >= 2 {
+                mix(&mut dry, at(t + 0.125), &shaker(&mut r, 0.05, 0.9), 0.12);
+                mix(&mut dry, at(t + 0.375), &shaker(&mut r, 0.05, 0.9), 0.12);
+            }
+        }
+    }
+    // the last stretch: a riser into the arrival
+    let riser = shaped(sweep(220.0, 3600.0, 1.6, 0.0, 0.0), |t| rise(0.0, 1.6, t).powf(2.0));
+    mix(&mut hall, at(18.4), &riser, 0.16);
+    let mut air = noise_burst(&mut r, 1.6, 0.5, 0.6);
+    air = reversed(air);
+    mix(&mut hall, at(18.4), &air, 0.4);
+    let mut beat_t: f32 = 19.4;
+    while beat_t < 19.95 {
+        mix(&mut dry, at(beat_t), &log_drum(midi(40.0 + (beat_t - 19.4) * 20.0), 0.2), 0.35);
+        beat_t += 0.0625;
+    }
+
+    // ---- 20: arrival. A huge warm D major, and the galaxy opens out
+    mix(&mut dry, at(20.0), &sub_drop(80.0, 36.0, 3.0, 1.0), 0.9);
+    mix(&mut dry, at(20.0), &kick(0.8), 0.6);
+    for (m, g) in [(38.0, 0.45), (50.0, 0.32), (54.0, 0.26), (57.0, 0.24), (62.0, 0.2), (66.0, 0.14), (69.0, 0.12)] {
+        mix(&mut hall, at(20.0), &pad(midi(m), 3.6), g);
+    }
+    for (m, g, d) in [(81.0, 0.22, 0.0), (86.0, 0.18, 0.12), (90.0, 0.15, 0.24), (93.0, 0.12, 0.36)] {
+        mix(&mut hall, at(20.0 + d), &bell(midi(m), 4.0, 1.0), g);
+    }
+
+    // ---- 23-77: the credits theme. D A Bm G at 80 beats a minute, three seconds a bar.
+    let prog: [[f32; 4]; 4] = [[50.0, 54.0, 57.0, 62.0], [45.0, 49.0, 52.0, 57.0], [47.0, 50.0, 54.0, 59.0], [43.0, 47.0, 50.0, 55.0]];
+    let tune: [&[(f32, f32, f32)]; 8] = [
+        &[(78.0, 0.0, 1.5), (76.0, 1.5, 0.5), (74.0, 2.0, 1.0), (69.0, 3.0, 1.0)],
+        &[(73.0, 0.0, 1.5), (74.0, 1.5, 0.5), (76.0, 2.0, 2.0)],
+        &[(74.0, 0.0, 1.5), (73.0, 1.5, 0.5), (71.0, 2.0, 1.0), (66.0, 3.0, 1.0)],
+        &[(67.0, 0.0, 1.0), (69.0, 1.0, 1.0), (71.0, 2.0, 1.0), (74.0, 3.0, 1.0)],
+        &[(78.0, 0.0, 1.5), (79.0, 1.5, 0.5), (81.0, 2.0, 2.0)],
+        &[(76.0, 0.0, 1.5), (78.0, 1.5, 0.5), (76.0, 2.0, 1.0), (73.0, 3.0, 1.0)],
+        &[(74.0, 0.0, 1.0), (71.0, 1.0, 1.0), (78.0, 2.0, 2.0)],
+        &[(76.0, 0.0, 1.5), (74.0, 1.5, 0.5), (73.0, 2.0, 1.0), (69.0, 3.0, 1.0)],
+    ];
+    let bt = 0.75;
+    let bars = 18;
+    for bar in 0..bars {
+        let t0 = 23.0 + bar as f32 * 3.0;
+        let ch = prog[bar % 4];
+        // the shape of the piece: it gathers to bar 15, then settles
+        let lift = rise(0.0, 4.0, bar as f32) * (1.0 - 0.5 * rise(14.0, 17.5, bar as f32));
+        let full = rise(7.0, 9.0, bar as f32) * (1.0 - rise(15.0, 17.0, bar as f32));
+        for (k, &m) in ch.iter().enumerate() {
+            mix(&mut hall, at(t0), &pad(midi(m), 3.5), [0.2, 0.15, 0.14, 0.11][k] * (0.75 + 0.25 * lift));
+        }
+        mix(&mut hall, at(t0), &pad(midi(ch[0] - 12.0), 3.5), 0.2);
+        for k in 0..2 {
+            mix(&mut dry, at(t0 + k as f32 * 1.5), &bass(midi(ch[0] - 12.0), 1.4), 0.2 * lift);
+        }
+        if bar >= 2 && bar < 17 {
+            for k in 0..8 {
+                let m = ch[[0, 2, 3, 1, 2, 3, 1, 2][k]] + 12.0;
+                mix(&mut hall, at(t0 + k as f32 * bt / 2.0), &marimba(midi(m), 0.5), (0.05 + 0.04 * full) * lift);
+            }
+        }
+        if bar >= 4 && bar < 16 {
+            for b in 0..4 {
+                let t = t0 + b as f32 * bt;
+                if b % 2 == 0 {
+                    mix(&mut dry, at(t), &kick(0.5), 0.32 + 0.12 * full);
+                } else {
+                    mix(&mut hall, at(t), &noise_burst(&mut r, 0.25, 0.5, 18.0), 0.10 + 0.08 * full);
+                }
+                if full > 0.0 {
+                    mix(&mut dry, at(t + bt / 2.0), &shaker(&mut r, 0.07, 0.5), 0.14 * full);
+                }
+            }
+        }
+        // the melody comes in at bar 2 and climbs an octave for its second time round
+        if (1..17).contains(&bar) {
+            let line = tune[(bar - 1) % 8];
+            let up = if bar >= 9 { 12.0 } else { 0.0 };
+            for &(m, b, len) in line {
+                let f = midi(m + up * 0.0 + if bar >= 9 && m < 74.0 { 12.0 } else { 0.0 });
+                let g = 0.17 + 0.05 * full;
+                mix(&mut hall, at(t0 + b * bt), &bell(f, (len * bt + 1.2).min(3.5), 1.6), g);
+                mix(&mut dry, at(t0 + b * bt), &marimba(f, 0.6), g * 0.45);
+            }
+        }
+    }
+    // bridge into the dedication
+    mix(&mut hall, at(77.0), &shaped(pad(midi(45.0), 2.6), |t| 1.0 - rise(1.6, 2.6, t)), 0.2);
+    mix(&mut hall, at(77.0), &shaped(pad(midi(57.0), 2.6), |t| 1.0 - rise(1.6, 2.6, t)), 0.15);
+    mix(&mut hall, at(77.0), &bell(midi(76.0), 2.5, 1.8), 0.12);
+
+    // ---- 79-96: the dedication. Just pads and a music-box bell, tender and slow.
+    let close: [([f32; 4], &[(f32, f32)]); 5] = [
+        ([38.0, 50.0, 57.0, 66.0], &[(69.0, 0.3), (74.0, 1.1), (78.0, 1.9)]),
+        ([35.0, 47.0, 54.0, 62.0], &[(78.0, 0.3), (76.0, 1.3), (74.0, 2.1)]),
+        ([31.0, 43.0, 55.0, 62.0], &[(71.0, 0.3), (74.0, 1.1), (79.0, 1.9)]),
+        ([33.0, 45.0, 52.0, 61.0], &[(78.0, 0.3), (76.0, 1.3), (73.0, 2.1)]),
+        ([38.0, 50.0, 57.0, 64.0], &[(74.0, 0.4), (78.0, 1.4), (81.0, 2.4), (86.0, 3.6)]),
+    ];
+    for (k, (ch, notes)) in close.iter().enumerate() {
+        let t0 = 79.0 + k as f32 * 3.2;
+        let last = k == close.len() - 1;
+        let len = if last { 17.0 - 3.2 * 4.0 } else { 3.6 };
+        for (j, &m) in ch.iter().enumerate() {
+            let p = shaped(pad(midi(m), len), |t| if last { 1.0 - rise(len - 3.0, len, t) } else { 1.0 });
+            mix(&mut hall, at(t0), &p, [0.22, 0.16, 0.13, 0.11][j]);
+        }
+        for &(m, b) in notes.iter() {
+            mix(&mut hall, at(t0 + b), &bell(midi(m), if last { 4.5 } else { 3.0 }, 1.2), 0.15);
+        }
+    }
+
+    // the hall, then the master
+    let mut send = hall.clone();
+    for (s, d) in send.iter_mut().zip(&dry) {
+        *s += d * 0.25;
+    }
+    let verb = reverb(&send, 2.4, n(4.0));
+    let mut out = dry;
+    out.resize(verb.len(), 0.0);
+    for ((o, h), v) in out.iter_mut().zip(hall.iter().chain(std::iter::repeat(&0.0))).zip(&verb) {
+        *o += h + v * 0.42;
+    }
+    out.truncate(total);
+    // the credits and the dedication sit closer, so they don't feel far off after the burst
+    for (i, v) in out.iter_mut().enumerate() {
+        let t = i as f32 / SR;
+        *v *= 1.0 + 0.45 * rise(21.5, 25.0, t) + 0.25 * rise(77.0, 80.0, t);
+    }
+    master(&mut out, 0.92, 0.9);
+    let fade = n(1.2);
+    let len = out.len();
+    for (i, v) in out.iter_mut().enumerate().skip(len - fade) {
+        *v *= (len - i) as f32 / fade as f32;
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The ending's score: the right length, clean, loud where the picture is loud and
+    /// hushed in the breath before the burst. (HB_WAV=file.wav also writes it out.)
+    #[test]
+    fn finale_score_is_clean() {
+        let x = finale_score();
+        assert!((x.len() as f32 / SR - 97.0).abs() < 0.1, "length {}", x.len() as f32 / SR);
+        assert!(x.iter().all(|v| v.is_finite()));
+        let peak = x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(peak <= 0.93, "peak {peak}");
+        let rms = |a: f32, b: f32| {
+            let s = &x[n(a)..n(b)];
+            (s.iter().map(|v| v * v).sum::<f32>() / s.len() as f32).sqrt()
+        };
+        for (name, a, b) in [("rage", 2.0, 6.0), ("burst", 8.0, 9.0), ("flight", 13.0, 19.0), ("credits", 30.0, 70.0), ("dedication", 80.0, 92.0)] {
+            println!("{name:>10}: rms {:.3}", rms(a, b));
+            assert!(rms(a, b) > 0.02, "{name} is silent");
+        }
+        println!("    breath: rms {:.3}", rms(7.9, 7.98));
+        assert!(rms(7.9, 7.98) < rms(8.0, 8.5) * 0.5, "no hush before the burst");
+        assert!(rms(96.5, 97.0) < 0.01, "doesn't fade out");
+        if let Ok(f) = std::env::var("HB_WAV") {
+            std::fs::write(f, wav(&x)).unwrap();
+        }
+    }
+}

@@ -89,12 +89,14 @@ pub struct Board {
     size: (usize, usize),
     /// A finished sky on its way to the graphics chip, and the rows sent so far.
     sending: Option<(Texture2D, Image, usize)>,
+    /// The ending, while it plays.
+    pub cine: Option<crate::finale::Cinema>,
     t: f32,
 }
 
 impl Board {
     pub fn new(tex: Tex, sky: u64) -> Board {
-        Board { tex, tracks: vec![], built: None, sky, coming: None, size: crate::space::backdrop_size(), sending: None, t: 0.0 }
+        Board { tex, tracks: vec![], built: None, sky, coming: None, size: crate::space::backdrop_size(), sending: None, cine: None, t: 0.0 }
     }
 
     /// Ask for a sky: painted on another thread, then faded in.
@@ -155,7 +157,18 @@ impl Board {
     }
 
     /// The sky, filling the window. Returns where it landed and how solid it is.
+    /// Where the sky lies on the screen, unmoved.
+    fn sky_rect(&self) -> Rect {
+        let (sw, sh, t) = (screen_width(), screen_height(), &self.tex.bg);
+        let k = (sw / t.width()).max(sh / t.height());
+        Rect::new((sw - t.width() * k) / 2.0, (sh - t.height() * k) / 2.0, t.width() * k, t.height() * k)
+    }
+
     fn draw_sky(&self, drift: Vec2) -> (Rect, f32) {
+        self.draw_sky_a(drift, 1.0)
+    }
+
+    fn draw_sky_a(&self, drift: Vec2, alpha: f32) -> (Rect, f32) {
         let (sw, sh) = (screen_width(), screen_height());
         let place = |t: &Texture2D| {
             let k = (sw / t.width()).max(sh / t.height()) * if drift == Vec2::ZERO { 1.0 } else { 1.05 };
@@ -164,7 +177,7 @@ impl Board {
         };
         let put = |t: &Texture2D, a: f32| {
             let r = place(t);
-            draw_texture_ex(t, r.x, r.y, Color::new(1.0, 1.0, 1.0, a), DrawTextureParams { dest_size: Some(vec2(r.w, r.h)), ..Default::default() });
+            draw_texture_ex(t, r.x, r.y, Color::new(1.0, 1.0, 1.0, a * alpha), DrawTextureParams { dest_size: Some(vec2(r.w, r.h)), ..Default::default() });
             r
         };
         if let Some(old) = &self.tex.bg_prev {
@@ -172,6 +185,38 @@ impl Board {
         }
         let a = if self.tex.bg_prev.is_some() { self.tex.bg_fade } else { 1.0 };
         (put(&self.tex.bg, a), a)
+    }
+
+    /// The ending of the adventure, `t` seconds in.
+    pub fn finale(&mut self, t: f32) {
+        use crate::finale::*;
+        if self.cine.is_none() {
+            self.settle();
+            self.cine = Some(Cinema::new());
+        }
+        let mut cine = self.cine.take().unwrap();
+        cine.advance(t);
+        let s = screen_width().min(screen_height());
+        let mut sky = Rect::default();
+        if t < SHATTER {
+            let shake = Cinema::shake(t, s);
+            sky = self.draw_sky(shake / screen_width()).0;
+            if t >= FLASH {
+                cine.capture(&self.tex.bg, sky);
+            }
+        } else if cine.captured().is_none() {
+            // (jumped in past the burst, for pictures: cut the sky up anyway)
+            sky = self.sky_rect();
+            cine.capture(&self.tex.bg, sky);
+        }
+        if t >= SHATTER && self.sky == beyond_sky() && self.tex.bg_prev.is_none() {
+            let a = crate::art::smooth(ARRIVE - 1.5, ARRIVE + 3.0, t) * (1.0 - 0.3 * crate::art::smooth(DEDICATION - 2.0, DEDICATION + 2.0, t));
+            if a > 0.0 {
+                sky = self.draw_sky_a(Vec2::ZERO, a).0;
+            }
+        }
+        cine.draw(&self.tex, sky, t);
+        self.cine = Some(cine);
     }
 
     /// Behind the menus: the sky, and on the title screen a black hole swallowing meteors.

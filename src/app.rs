@@ -78,6 +78,8 @@ enum Screen {
     /// Naming a player.
     Name(usize),
     Play,
+    /// The end of the adventure: the black hole collapses, then the credits.
+    Finale,
 }
 
 struct Play {
@@ -169,6 +171,11 @@ pub struct App {
     tour_at: usize,
     cost: Vec<f32>,
     tour_wait: f32,
+    /// How far into the ending, how long it has waited for its music, and how long
+    /// "press again to skip" stays up.
+    finale_t: f32,
+    finale_wait: f32,
+    skip_ask: f32,
 }
 
 const PANEL: C3 = hex(0x0C1322);
@@ -236,6 +243,9 @@ impl App {
             tour_at: 0,
             cost: vec![],
             tour_wait: 1.0,
+            finale_t: 0.0,
+            finale_wait: 0.0,
+            skip_ask: 0.0,
         };
         if app.opts.unlock {
             app.sample();
@@ -272,6 +282,11 @@ impl App {
                 self.group = n.min(4);
             }
             "players" => self.screen = Screen::Players,
+            // (finale:n starts n seconds into the ending, for pictures)
+            "finale" => {
+                self.begin_finale();
+                self.finale_t = n as f32;
+            }
             "name" => self.screen = Screen::Name(n.min(2)),
             "toast" => {
                 if n >= 10 {
@@ -414,6 +429,155 @@ impl App {
                 self.run_score = 0;
                 self.start(LevelId::Boss(0), m);
             }
+        }
+    }
+
+    // ----- the ending -----
+
+    fn begin_finale(&mut self) {
+        self.go(Screen::Finale);
+        self.finale_t = 0.0;
+        self.finale_wait = 0.0;
+        self.skip_ask = 0.0;
+    }
+
+    fn end_finale(&mut self) {
+        self.audio.send(Msg::Finale(false));
+        self.go(Screen::Title);
+    }
+
+    fn finale_screen(&mut self, ui: &mut Ui, r: Rect, dt: f32) {
+        use crate::finale::*;
+        let quiet = self.opts.shot.is_some() || !self.opts.tour.is_empty();
+        // the music and the pictures are timed together: wait (a little) for it to be ready
+        if self.finale_t == 0.0 && !quiet && !self.audio.finale_ready() && self.finale_wait < 8.0 {
+            self.finale_wait += dt;
+            return;
+        }
+        if self.finale_t == 0.0 {
+            self.audio.send(Msg::Finale(true));
+        }
+        // (pictures step exactly a frame at a time, so `finale:n` lands where asked)
+        self.finale_t += if quiet { 1.0 / 60.0 } else { dt };
+        let t = self.finale_t;
+        let ask = ui.input(|i| i.key_pressed(Key::Escape) || i.key_pressed(Key::Enter) || i.key_pressed(Key::Space) || i.pointer.primary_pressed());
+        let pad = self.pad.hit.start || self.pad.hit.a || self.pad.hit.b || self.pad.back || self.pad.hit.back;
+        if (ask || pad) && t > 0.3 {
+            if self.skip_ask > 0.0 {
+                self.end_finale();
+                return;
+            }
+            self.skip_ask = 3.0;
+        }
+        self.skip_ask = (self.skip_ask - dt).max(0.0);
+        if t >= END {
+            self.end_finale();
+            return;
+        }
+        self.credits(ui, r, t);
+        if self.skip_ask > 0.0 {
+            let u = unit(r);
+            let a = (self.skip_ask * 2.0).min(1.0);
+            ui.painter().text(r.right_bottom() - vec2(26.0, 22.0) * u, Align2::RIGHT_BOTTOM, if self.by_pad { "Press again to skip" } else { "Press again to skip the ending" }, body(14.0 * u), fade(DIM, 0.85 * a));
+        }
+    }
+
+    /// The words of the ending: the credits rolling over the new galaxy, then the dedication.
+    fn credits(&self, ui: &Ui, r: Rect, t: f32) {
+        use crate::finale::*;
+        let u = unit(r);
+        let p = ui.painter();
+        let h = r.height();
+        enum Roll {
+            Logo,
+            Role(&'static str, String),
+            Line(String, f32),
+            Gap(f32),
+        }
+        use Roll::*;
+        let stars = self.save.stars();
+        let won = crate::victory::count(&self.save);
+        let list = [
+            Logo,
+            Line("The horizon is broken.".into(), 19.0),
+            Gap(120.0),
+            Role("A GAME BY", "TechyTJ".into()),
+            Role("DESIGN & PROGRAMMING", "TechyTJ".into()),
+            Role("ART & VISUAL EFFECTS", "Painted in code, pixel by pixel".into()),
+            Role("MUSIC & SOUND", "Synthesized in code, note by note".into()),
+            Role("BUILT WITH", "Rust   ·   macroquad   ·   egui".into()),
+            Gap(40.0),
+            Role("THE SIX WHO STOOD IN THE WAY", "Kraken   ·   Titan   ·   Dreadnought".into()),
+            Line("Shardheart   ·   Star Eater   ·   Tyrant".into(), 25.0),
+            Gap(80.0),
+            Role("YOUR JOURNEY", self.save.called(self.slot)),
+            Line(format!("{stars} of 198 stars   ·   {won} of {} victories", crate::victory::ALL.len()), 18.0),
+            Line(format!("Best adventure score   {}", commas(self.save.journey_best)), 18.0),
+            Gap(150.0),
+            Line("Thank you for playing".into(), 34.0),
+        ];
+        let size = |e: &Roll| match e {
+            Logo => 150.0,
+            Role(..) => 92.0,
+            Line(_, s) => s * 2.1,
+            Gap(g) => *g,
+        } * u;
+        let total: f32 = list.iter().map(size).sum();
+        let speed = (h + total) / (DEDICATION - 1.0 - CREDITS);
+        let scroll = (t - CREDITS) * speed;
+        if (0.0..total + h).contains(&scroll) {
+            // a soft shade down the middle keeps the words clear of the galaxy
+            let shade = smooth(CREDITS - 1.0, CREDITS + 2.0, t) * (1.0 - smooth(DEDICATION - 2.0, DEDICATION, t));
+            sprite(p, self.a.glow.id(), r.center(), r.height() * 1.3, 0.0, Color32::from_black_alpha((150.0 * shade) as u8));
+            let mut y = r.bottom() - scroll;
+            for e in &list {
+                let tall = size(e);
+                let mid = y + tall / 2.0;
+                y += tall;
+                if mid < r.top() - 100.0 * u || mid > r.bottom() + 100.0 * u {
+                    continue;
+                }
+                // fading in at the bottom and out at the top
+                let a = smooth(r.top() + h * 0.07, r.top() + h * 0.24, mid) * (1.0 - smooth(r.bottom() - h * 0.2, r.bottom() - h * 0.05, mid));
+                let x = r.center().x;
+                match e {
+                    Logo => {
+                        sprite(p, self.a.glow.id(), pos2(x, mid), 520.0 * u, 0.0, light(ICE, 0.16 * a));
+                        spaced(p, pos2(x, mid - 18.0 * u), Align2::CENTER_CENTER, "HORIZON", title_font(62.0 * u), 14.0 * u, fade(CREAM, a));
+                        spaced(p, pos2(x, mid + 40.0 * u), Align2::CENTER_CENTER, "BREAKER", title_font(38.0 * u), 22.0 * u, fade(ICE, a));
+                    }
+                    Role(role, name) => {
+                        spaced(p, pos2(x, mid - 18.0 * u), Align2::CENTER_CENTER, role, strong(13.0 * u), 4.0 * u, fade(ICE, 0.8 * a));
+                        p.text(pos2(x, mid + 14.0 * u), Align2::CENTER_CENTER, name, strong(25.0 * u), fade(CREAM, a));
+                    }
+                    Line(text, s) => {
+                        let f = if *s > 30.0 { title_font(s * u) } else if *s > 20.0 { strong(s * u) } else { body(s * u) };
+                        p.text(pos2(x, mid), Align2::CENTER_CENTER, text, f, fade(if *s > 30.0 { ICE } else { CREAM }, if *s < 20.0 { 0.85 * a } else { a }));
+                    }
+                    Gap(_) => {}
+                }
+            }
+        }
+        // the dedication, line by line
+        let out = 1.0 - smooth(END - 5.0, END - 2.2, t);
+        let show = |from: f32| smooth(DEDICATION + from, DEDICATION + from + 2.0, t) * out;
+        let c = r.center() - vec2(0.0, 10.0 * u);
+        let a0 = show(0.0);
+        if a0 > 0.0 {
+            sprite(p, self.a.glow.id(), c, 640.0 * u, 0.0, light(ICE, 0.12 * show(1.0)));
+            spaced(p, c - vec2(0.0, 92.0 * u), Align2::CENTER_CENTER, "DEDICATED TO MY WIFE AND MY SON", strong(14.0 * u), 6.0 * u, fade(ICE, 0.85 * a0));
+            // the names rise a little as they appear: Susan, then Gavin, joined by an ampersand
+            let name_y = |a: f32| c.y - 22.0 * u - 10.0 * u * (1.0 - a);
+            let a1 = show(1.4);
+            spaced(p, pos2(c.x - 46.0 * u, name_y(a1)), Align2::RIGHT_CENTER, "Susan", title_font(76.0 * u), 5.0 * u, fade(CREAM, a1));
+            let amp = show(2.4);
+            p.text(pos2(c.x, name_y(amp)), Align2::CENTER_CENTER, "&", title_font(44.0 * u), fade(ICE, 0.8 * amp));
+            let a2 = show(2.9);
+            spaced(p, pos2(c.x + 46.0 * u, name_y(a2)), Align2::LEFT_CENTER, "Gavin", title_font(76.0 * u), 5.0 * u, fade(CREAM, a2));
+            let a3 = show(4.8);
+            p.text(c + vec2(0.0, 52.0 * u), Align2::CENTER_CENTER, "The brightest lights in any galaxy.", body(21.0 * u), fade(CREAM, 0.92 * a3));
+            let a4 = show(7.0);
+            p.text(c + vec2(0.0, 92.0 * u), Align2::CENTER_CENTER, "With all my love.", body(17.0 * u), fade(ICE, 0.85 * a4));
         }
     }
 
@@ -580,6 +744,7 @@ impl App {
             Screen::Players => self.people(ui, r),
             Screen::Name(n) => self.naming(ui, r, n),
             Screen::Play => self.playing(ui, r, dt),
+            Screen::Finale => self.finale_screen(ui, r, dt),
         }
         if self.fade < 1.0 {
             ui.painter().rect_filled(r, 0.0, Color32::from_black_alpha((255.0 * (1.0 - self.fade)) as u8));
@@ -593,10 +758,15 @@ impl App {
 
     /// Is the controller working a menu (and not the cannon, or being given a new button)?
     pub fn in_menu(&self) -> bool {
-        self.listen.is_none() && self.play.as_ref().is_none_or(|p| self.screen != Screen::Play || p.paused || p.result.is_some())
+        self.screen != Screen::Finale && self.listen.is_none() && self.play.as_ref().is_none_or(|p| self.screen != Screen::Play || p.paused || p.result.is_some())
     }
 
     /// The level on screen, for the board to draw.
+    /// How far into the ending, while it plays.
+    pub fn finale(&self) -> Option<f32> {
+        (self.screen == Screen::Finale).then_some(self.finale_t)
+    }
+
     pub fn level(&self) -> Option<(&Game, &Fx)> {
         self.play.as_ref().filter(|_| self.screen == Screen::Play).map(|p| (&p.game, &p.fx))
     }
@@ -607,6 +777,9 @@ impl App {
             Some(p) => crate::levels::SKY[p.game.level.id.world()],
             None => match self.screen {
                 Screen::Map(_) => crate::levels::SKY[self.world],
+                // the last world's sky until it shatters, then the galaxy beyond
+                Screen::Finale if self.finale_t < crate::finale::FLY + 1.5 => crate::levels::SKY[WORLDS - 1],
+                Screen::Finale => crate::finale::beyond_sky(),
                 _ => crate::menu_sky(),
             },
         }
@@ -811,6 +984,16 @@ impl App {
         if back {
             self.go(if mode == Mode::Journey { Screen::Title } else { Screen::Modes });
             return;
+        }
+        // once the adventure is won, its ending can be watched again from the last world
+        if mode == Mode::Journey && w == WORLDS - 1 && self.save.cleared(LevelId::Boss(WORLDS - 1)) && r.width() >= 620.0 * u {
+            let h = (46.0 * u).max(44.0);
+            let pad = (28.0 * u).min(r.width() * 0.05);
+            let q = Rect::from_min_size(pos2(r.right() - pad - h * 3.6, r.top() + 18.0 * u), vec2(h * 3.6, h));
+            if self.button(ui, q, "Watch the ending", Look::Glass, true) {
+                self.begin_finale();
+                return;
+            }
         }
         // World switcher.
         let h = (52.0 * u).max(46.0);
@@ -1562,8 +1745,15 @@ impl App {
         }
         self.play = Some(p);
         let Some(p) = &mut self.play else { return };
-        if p.result.is_some() {
+        if let Some(o) = p.result {
             p.end_t += dt;
+            // beating the last boss of the adventure: the ending, once the dust settles
+            if p.mode == Mode::Journey && o.won && p.game.level.id == LevelId::Boss(WORLDS - 1) {
+                if p.end_t > 2.4 {
+                    self.begin_finale();
+                }
+                return;
+            }
             self.end_card(ui, r);
         } else if p.paused {
             self.pause_card(ui, r);

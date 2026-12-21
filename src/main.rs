@@ -17,6 +17,7 @@ mod awake;
 mod badge;
 mod bench;
 mod blackhole;
+mod finale;
 mod board;
 mod bosses;
 mod bot;
@@ -347,14 +348,19 @@ async fn play() {
             board.settle();
         }
         clear_background(Color::from_rgba(4, 6, 14, 255));
-        match app.level() {
-            Some((g, fx)) => board.draw(&app.field, g, fx),
-            None => board.menu(app.hole.map(|(c, r)| (vec2(c.x, c.y), r)), app.calm()),
+        match (app.finale(), app.level()) {
+            (Some(t), _) => board.finale(t),
+            (None, Some((g, fx))) => board.draw(&app.field, g, fx),
+            (None, None) => board.menu(app.hole.map(|(c, r)| (vec2(c.x, c.y), r)), app.calm()),
+        }
+        if app.finale().is_none() {
+            board.cine = None;
         }
         gui.paint();
 
         if let Some(p) = &mut player {
             p.update(&app.audio, dt);
+            p.ready(&app.audio).await;
         }
         awake.set(!app.in_menu());
         if is_key_pressed(KeyCode::F) && (is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl)) && (is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift)) {

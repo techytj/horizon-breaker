@@ -20,7 +20,7 @@ clear the chain before it crosses the horizon.
 
 ## Modes
 
-- **Adventure:** sixty tracks and six bosses.
+- **Adventure:** sixty tracks and six bosses. Beat the last one to see the ending; after that you can watch it again from the map.
 - **Endless:** one track, no end. It only gets faster.
 - **Against the Clock:** replay any track you've cleared and set your fastest time.
 - **Unbroken:** ten new tracks, one life.
@@ -70,8 +70,8 @@ meteors for glass marbles, and has a calm setting with less shaking.
 
 ## Install
 
-**Windows 10 / 11** (64-bit): run `HorizonBreaker-1.2.0-Setup.exe`, or unzip
-`HorizonBreaker-1.2.0-windows-portable.zip` and run `horizon-breaker.exe`. Windows
+**Windows 10 / 11** (64-bit): run `HorizonBreaker-1.3.0-Setup.exe`, or unzip
+`HorizonBreaker-1.3.0-windows-portable.zip` and run `horizon-breaker.exe`. Windows
 may warn about an unknown publisher: choose **More info > Run anyway**. Without an
 OpenGL graphics driver the game uses a bundled software renderer, which is slower.
 
@@ -81,23 +81,23 @@ isn't notarized by Apple, so the first time, click **Done** on the warning, then
 
 **Debian / Ubuntu** (Ubuntu 22.04 or newer, Debian 12 or newer):
 
-    sudo apt install ./horizon-breaker_1.2.0_amd64.deb
+    sudo apt install ./horizon-breaker_1.3.0_amd64.deb
 
 **Fedora** (the package isn't signed):
 
-    sudo rpm -U --nosignature ./horizon-breaker-1.2.0-1.x86_64.rpm
+    sudo rpm -U --nosignature ./horizon-breaker-1.3.0-1.x86_64.rpm
 
 **Arch Linux:**
 
-    sudo pacman -U horizon-breaker-1.2.0-1-x86_64.pkg.tar.zst
+    sudo pacman -U horizon-breaker-1.3.0-1-x86_64.pkg.tar.zst
 
 **Any other Linux:**
 
-    chmod +x HorizonBreaker-1.2.0-x86_64.AppImage
-    ./HorizonBreaker-1.2.0-x86_64.AppImage
+    chmod +x HorizonBreaker-1.3.0-x86_64.AppImage
+    ./HorizonBreaker-1.3.0-x86_64.AppImage
 
 **Android TV** (made for the Nvidia Shield): install
-`HorizonBreaker-1.2.0-android-tv.apk`. It needs a controller or the remote; phones
+`HorizonBreaker-1.3.0-android-tv.apk`. It needs a controller or the remote; phones
 aren't supported.
 
 The game can update itself from **Settings > Updates**.

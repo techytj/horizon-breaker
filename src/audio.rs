@@ -18,6 +18,8 @@ pub enum Msg {
     Volume { music: f32, sfx: f32 },
     /// Marbles are glass (or meteors): which sounds they make.
     Glass(bool),
+    /// The ending's own score, from its start (or stopped).
+    Finale(bool),
 }
 
 #[derive(Default)]
@@ -28,6 +30,9 @@ struct Post {
     music: f32,
     sfx: f32,
     glass: bool,
+    finale: bool,
+    /// The ending's score is composed and loaded.
+    ready: bool,
 }
 
 #[derive(Default)]
@@ -41,11 +46,15 @@ impl Audio {
             Msg::Boss(b) => p.boss = b,
             Msg::Danger(d) => p.danger = d,
             Msg::Glass(g) => p.glass = g,
+            Msg::Finale(f) => p.finale = f,
             Msg::Volume { music, sfx } => (p.music, p.sfx) = (music, sfx),
         }
     }
     pub fn play(&self, s: Sfx, pitch: f32, vol: f32) {
         self.0.borrow_mut().play.push((s, pitch, vol));
+    }
+    pub fn finale_ready(&self) -> bool {
+        self.0.borrow().ready
     }
 }
 
@@ -91,6 +100,10 @@ pub struct Player {
     laser_t: f32,
     /// effects volume chosen in the settings
     sfx_mult: f32,
+    /// The ending's score: being composed, then loaded, and whether it's playing.
+    finale_job: Option<std::thread::JoinHandle<Vec<u8>>>,
+    finale: Option<Sound>,
+    finale_on: bool,
 }
 
 async fn load(samples: Vec<f32>) -> Sound {
@@ -99,6 +112,7 @@ async fn load(samples: Vec<f32>) -> Sound {
 
 const MUSIC_VOLUME: f32 = 0.45;
 const SFX_VOLUME: f32 = 0.8;
+const FINALE_VOLUME: f32 = 0.85;
 /// Leading marble's share of the track where the tension layer starts / is full.
 const TENSION_START: f32 = 0.45;
 const TENSION_FULL: f32 = 0.7;
@@ -243,7 +257,21 @@ impl Player {
             heart_t: 0.0,
             laser_t: 0.0,
             sfx_mult: 1.0,
+            // (a minute and a half of music: written on a spare core while the game runs)
+            finale_job: Some(std::thread::spawn(|| wav(&finale_score()))),
+            finale: None,
+            finale_on: false,
         }
+    }
+
+    /// Load the ending's score once it's been composed.
+    pub async fn ready(&mut self, a: &Audio) {
+        if self.finale_job.as_ref().is_some_and(|j| j.is_finished()) {
+            if let Ok(bytes) = self.finale_job.take().unwrap().join() {
+                self.finale = load_sound_from_bytes(&bytes).await.ok();
+            }
+        }
+        a.0.borrow_mut().ready = self.finale.is_some();
     }
 
     fn fx(&self, s: &Sound, vol: f32) {
@@ -301,6 +329,26 @@ impl Player {
                     }
                 }
             }
+        }
+        if p.finale != self.finale_on {
+            if self.finale.is_some() {
+                if p.finale {
+                    self.stop_music();
+                }
+                let f = self.finale.as_ref().unwrap();
+                if p.finale {
+                    play_sound(f, PlaySoundParams { looped: false, volume: FINALE_VOLUME * p.music });
+                } else {
+                    stop_sound(f);
+                }
+                self.finale_on = p.finale;
+            }
+        }
+        if p.finale {
+            if let Some(f) = &self.finale {
+                set_sound_volume(f, FINALE_VOLUME * p.music);
+            }
+            return;
         }
         if self.playing != Some(p.boss) {
             self.stop_music();
