@@ -1,6 +1,6 @@
 [package]
 name = "horizon-breaker"
-version = "1.4.0"
+version = "1.4.1"
 edition = "2021"
 description = "Horizon Breaker: a marble-chain game in deep space"
 license = "MIT"
@@ -32,3 +32,6 @@ strip = true
 # (src/native/android.rs, marked "patched")
 [patch.crates-io]
 miniquad = { path = "vendor/miniquad" }
+# quad-snd 0.2.8 with a fast path for plain 16-bit stereo WAV (src/mixer.rs, marked "patched"):
+# the stock decoder took about a second per world song on the Shield, freezing the game
+quad-snd = { path = "vendor/quad-snd" }

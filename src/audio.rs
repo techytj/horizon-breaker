@@ -67,6 +67,8 @@ pub struct Player {
     /// played in sync). Each world's song is written when it's first needed.
     world: Option<(usize, [Sound; 3])>,
     world_job: Option<(usize, std::thread::JoinHandle<[Vec<u8>; 3]>)>,
+    /// An unpacked song going into the mixer, one layer per frame.
+    loading: Option<(usize, Vec<Vec<u8>>, Vec<Sound>)>,
     /// The last world's song, fading out under the new one.
     fading: Vec<(Sound, f32)>,
     xfade: bool,
@@ -226,6 +228,7 @@ impl Player {
         Player {
             world: None,
             world_job: None,
+            loading: None,
             fading: vec![],
             xfade: false,
             boss: [stem(&mut music).await, stem(&mut music).await, stem(&mut music).await],
@@ -294,32 +297,42 @@ impl Player {
         a.0.borrow_mut().ready = self.finale.is_some();
         // fetch this world's song if it isn't here or on its way, and unpack it on worker threads
         let want = a.0.borrow().world;
-        if self.world.as_ref().map(|w| w.0) != Some(want) && self.world_job.is_none() {
+        if self.world.as_ref().map(|w| w.0) != Some(want) && self.world_job.is_none() && self.loading.is_none() {
             let oggs = crate::music::shipped(want).await;
             self.world_job = Some((want, std::thread::spawn(move || crate::music::world_song_wavs(oggs))));
         }
-        // a world's song is unpacked: load it, and fade over from the last one
+        // a world's song is unpacked: hand it to the mixer one layer per frame (each takes a
+        // moment on a TV box), then fade over from the last one
         if self.world_job.as_ref().is_some_and(|(_, j)| j.is_finished()) {
             let (w, job) = self.world_job.take().unwrap();
-            let want = a.0.borrow().world;
-            if let (true, Ok(bytes)) = (w == want, job.join()) {
-                let mut v = vec![];
-                for b in &bytes {
-                    v.push(load_sound_from_bytes(b).await.expect("sound"));
-                }
-                let Ok(new) = <[Sound; 3]>::try_from(v) else { return };
-                crate::diag::log(&format!("music: world {} song ready ({} bytes)", w + 1, bytes.iter().map(|b| b.len()).sum::<usize>()));
-                if let Some((_, old)) = self.world.take() {
-                    if matches!(self.playing, Some(Tune::World(_))) {
-                        for (i, s) in old.into_iter().enumerate() {
-                            self.fading.push((s, self.layer_vol[i]));
-                        }
-                        self.playing = None;
-                        self.xfade = true;
-                    }
-                }
-                self.world = Some((w, new));
+            if let Ok(bytes) = job.join() {
+                self.loading = Some((w, bytes.into_iter().rev().collect(), vec![]));
             }
+        }
+        if let Some((w, bytes, done)) = &mut self.loading {
+            if *w != a.0.borrow().world {
+                self.loading = None;
+                return;
+            }
+            if let Some(b) = bytes.pop() {
+                let t0 = std::time::Instant::now();
+                done.push(load_sound_from_bytes(&b).await.expect("sound"));
+                crate::diag::log(&format!("music: world {} layer {} loaded in {} ms", *w + 1, done.len(), t0.elapsed().as_millis()));
+                return;
+            }
+            let (w, _, done) = self.loading.take().unwrap();
+            let Ok(new) = <[Sound; 3]>::try_from(done) else { return };
+            crate::diag::log(&format!("music: world {} song ready", w + 1));
+            if let Some((_, old)) = self.world.take() {
+                if matches!(self.playing, Some(Tune::World(_))) {
+                    for (i, s) in old.into_iter().enumerate() {
+                        self.fading.push((s, self.layer_vol[i]));
+                    }
+                    self.playing = None;
+                    self.xfade = true;
+                }
+            }
+            self.world = Some((w, new));
         }
     }
 
