@@ -583,7 +583,7 @@ dependencies = [
 
 [[package]]
 name = "horizon-breaker"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "egui",
  "gilrs",

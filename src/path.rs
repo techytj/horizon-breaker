@@ -69,6 +69,18 @@ impl Mount {
             Mount::Column { x, y0, y1 } => pos2(x, (y0 + y1) / 2.0),
         }
     }
+    /// Which way the cannon points when a level starts: at the track, on a column.
+    pub fn facing(&self) -> Vec2 {
+        match *self {
+            Mount::Column { x, .. } if x > W / 2.0 + 1.0 => vec2(-1.0, 0.0),
+            Mount::Column { .. } => vec2(1.0, 0.0),
+            _ => vec2(0.0, -1.0),
+        }
+    }
+    /// A column in the middle of the field, with track on both sides of it.
+    pub fn two_sided(&self) -> bool {
+        matches!(*self, Mount::Column { x, .. } if (x - W / 2.0).abs() < 1.0)
+    }
     pub fn distance(&self, p: Pos2) -> f32 {
         match *self {
             Mount::Fixed(a) => a.distance(p),

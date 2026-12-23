@@ -345,6 +345,7 @@ impl Game {
         let speed = if endless { if many { 26.0 } else { 42.0 } } else { level.speed };
         Game {
             pos: level.mount.start(),
+            dir: level.mount.facing(),
             cur: rng.int(0, colors as i32 - 1) as u8,
             next: rng.int(0, colors as i32 - 1) as u8,
             target: if endless { 600 } else { level.target },
@@ -358,7 +359,6 @@ impl Game {
             phase: Phase::Intro,
             phase_t: 0.0,
             time: 0.0,
-            dir: vec2(0.0, -1.0),
             twin: 0,
             load: Load::Marble,
             load_c: 0,
@@ -425,9 +425,17 @@ impl Game {
                 let m = 2600.0 * dt;
                 self.pos.y += go.clamp(-m, m);
                 if (to.x - x).abs() > 12.0 {
-                    self.dir = vec2((to.x - x).signum(), 0.0);
+                    self.face(to.x - x);
                 }
             }
+        }
+    }
+
+    /// Turn a cannon on a middle column left (below 0) or right. One at the edge of the
+    /// field always faces the track.
+    pub fn face(&mut self, side: f32) {
+        if self.level.mount.two_sided() {
+            self.dir = vec2(side.signum(), 0.0);
         }
     }
 
@@ -443,6 +451,9 @@ impl Game {
         if let Some(p) = self.other_stand() {
             self.pos = p;
             self.twin ^= 1;
+            self.events.push(Ev::Hop);
+        } else if self.level.mount.two_sided() {
+            self.face(-self.dir.x);
             self.events.push(Ev::Hop);
         }
     }
@@ -1424,6 +1435,27 @@ mod tests {
             g.step();
         }
         g
+    }
+
+    #[test]
+    fn sliding_cannons_face_the_track() {
+        let mut columns = 0;
+        for id in LevelId::all() {
+            let mut g = Game::new(Level::load(id).unwrap(), Perks::default(), false, 1);
+            let Mount::Column { x, .. } = g.level.mount else { continue };
+            columns += 1;
+            // before any input there is track straight ahead, level with the cannon
+            let ahead = |g: &Game| g.level.paths.iter().flat_map(|p| &p.pts).any(|q| (q.y - g.pos.y).abs() < 4.0 && (q.x - x) * g.dir.x > 0.0);
+            assert!(g.dir.y == 0.0 && ahead(&g), "{id:?} faces {:?}", g.dir);
+            // and still after pointing or turning either way
+            for side in [-1.0, 1.0] {
+                g.aim_at(pos2(x + side * 40.0, 300.0), 1.0);
+                assert!(ahead(&g), "{id:?}");
+                g.hop();
+                assert!(ahead(&g), "{id:?}");
+            }
+        }
+        assert!(columns >= 3);
     }
 
     #[test]

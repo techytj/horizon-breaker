@@ -1780,7 +1780,14 @@ impl App {
         let ramp = 0.22 + 0.78 * (self.held / 0.55).min(1.0);
         match g.level.mount {
             Mount::Rail { x0, x1, .. } => g.pos.x = (g.pos.x + (h.lx * 780.0 + h.rx * 240.0 + dx * 620.0 * ramp) * dt).clamp(x0, x1),
-            Mount::Column { y0, y1, .. } => g.pos.y = (g.pos.y + (h.ly * 780.0 + h.ry * 240.0 + dy * 620.0 * ramp) * dt).clamp(y0, y1),
+            Mount::Column { y0, y1, .. } => {
+                g.pos.y = (g.pos.y + (h.ly * 780.0 + h.ry * 240.0 + dy * 620.0 * ramp) * dt).clamp(y0, y1);
+                // left and right turn a middle column's cannon round
+                let side = if dx != 0.0 { dx } else { h.lx };
+                if side.abs() > 0.45 && side.abs() > h.ly.abs() {
+                    g.face(side);
+                }
+            }
             _ => {
                 let mut a = g.dir.angle();
                 if h.lx.hypot(h.ly) > 0.45 {
@@ -1926,6 +1933,7 @@ impl App {
             LevelId::Normal(0, 2) if g.time < 8.0 => Some("Glowing marbles hold powers. Match them to set them off."),
             LevelId::Normal(0, 3) if g.time < 8.0 => Some("Hit a comet when one appears. It fills the bar faster."),
             _ => match g.level.mount {
+                m if m.two_sided() && self.by_pad && g.time < 6.0 => Some("This cannon slides. Push left or right to turn it round."),
                 Mount::Rail { .. } | Mount::Column { .. } if g.time < 6.0 => Some("This cannon slides. Line up and fire."),
                 Mount::Twin(..) if g.time < 7.0 => Some({
                     hop = if self.by_pad { format!("Press {} to hop to the other pad.", c.brief(HOP, true)) } else { format!("Click the other pad, or press {}, to hop across.", c.brief(HOP, false)) };
