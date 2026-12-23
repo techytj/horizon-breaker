@@ -1458,6 +1458,35 @@ mod tests {
         assert!(columns >= 3);
     }
 
+    /// Can a shot from here leave the field without touching a track full of marbles?
+    fn gets_out(l: &Level, from: Pos2, dir: Vec2) -> bool {
+        l.paths.iter().all(|p| {
+            (0..p.pts.len()).step_by(3).all(|i| {
+                let d = p.pts[i] - from;
+                let along = d.dot(dir);
+                p.hidden(i as f32) || along < 0.0 || (d - dir * along).length() >= D * 0.94
+            })
+        })
+    }
+
+    #[test]
+    fn a_sliding_cannon_can_always_throw_a_marble_away() {
+        for id in LevelId::all() {
+            let l = Level::load(id).unwrap();
+            let (a, b) = match l.mount {
+                Mount::Rail { y, x0, x1 } => (pos2(x0, y), pos2(x1, y)),
+                Mount::Column { x, y0, y1 } => (pos2(x, y0), pos2(x, y1)),
+                _ => continue,
+            };
+            // even with the whole track full, at least one end of the slide is clear of it
+            let d = l.mount.facing();
+            assert!(gets_out(&l, a, d) || gets_out(&l, b, d), "{id:?} {:?}", l.shape);
+            if l.mount.two_sided() {
+                assert!(gets_out(&l, a, -d) || gets_out(&l, b, -d), "{id:?} {:?}", l.shape);
+            }
+        }
+    }
+
     #[test]
     fn a_volley_is_three_rockets_22_degrees_apart() {
         let mut g = playing();

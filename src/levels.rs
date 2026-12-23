@@ -129,7 +129,7 @@ fn pace(shape: Shape) -> f32 {
         Shape::Mirror | Shape::Fingers => 0.77,
         Shape::Halves => 0.82,
         Shape::Rays => 0.85,
-        Shape::Trefoil | Shape::Between => 0.9,
+        Shape::Trefoil | Shape::Between | Shape::Flares => 0.9,
         Shape::Eye | Shape::Waves | Shape::Zero | Shape::Steps => 0.93,
         Shape::Bastion | Shape::Tilt | Shape::Rows | Shape::Rainbow => 0.95,
         _ => 1.0,

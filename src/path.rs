@@ -309,7 +309,7 @@ fn attempt(shape: Shape, r: &mut Rng) -> (Vec<Vec<Pos2>>, Mount) {
                     p.push(pos2(55.0 + u * 690.0, 72.0 + i as f32 * sep + amp * (u * k * TAU + ph).sin()));
                 }
             }
-            (vec![smooth(&p, 20.0, 3)], Mount::Rail { y: 545.0, x0: 50.0, x1: 750.0 })
+            (vec![smooth(&p, 20.0, 3)], Mount::Rail { y: 545.0, x0: 10.0, x1: 790.0 })
         }
         Shape::Corner => {
             let c = pos2(105.0, 490.0);
@@ -384,12 +384,12 @@ fn attempt(shape: Shape, r: &mut Rng) -> (Vec<Vec<Pos2>>, Mount) {
                         }
                         let u2 = if side > 0.0 { 1.0 - u } else { u };
                         let x = 350.0 - i as f32 * 75.0 + amp * (u * TAU).sin();
-                        p.push(pos2(400.0 + side * x, 60.0 + u2 * 480.0));
+                        p.push(pos2(400.0 + side * x, 44.0 + u2 * 478.0));
                     }
                 }
                 two.push(smooth(&p, 18.0, 3));
             }
-            (two, Mount::Column { x: 400.0, y0: 90.0, y1: 510.0 })
+            (two, Mount::Column { x: 400.0, y0: 90.0, y1: 558.0 })
         }
         Shape::Sling => {
             let c = pos2(400.0, r.range(225.0, 250.0));
@@ -430,7 +430,7 @@ fn attempt(shape: Shape, r: &mut Rng) -> (Vec<Vec<Pos2>>, Mount) {
                     p.push(pos2(52.0, y));
                 }
             }
-            (vec![smooth(&p, 10.0, 2)], Mount::Rail { y: 545.0, x0: 50.0, x1: 750.0 })
+            (vec![smooth(&p, 10.0, 2)], Mount::Rail { y: 545.0, x0: 10.0, x1: 790.0 })
         }
         Shape::Coils => {
             // Drawn round the right-hand stand, then turned half way round for the left.
@@ -477,7 +477,7 @@ fn attempt(shape: Shape, r: &mut Rng) -> (Vec<Vec<Pos2>>, Mount) {
             p.extend(bend(pos2(80.0, hi.y), hi, lo, 34.0));
             p.extend(bend(hi, lo, pos2(90.0, lo.y), 34.0));
             p.extend((0..=60).map(|i| i as f32 / 60.0).map(|u| pos2(90.0 + 655.0 * u, low - dip * (u * 2.0 * TAU).sin())));
-            (vec![smooth(&p, 10.0, 2)], Mount::Rail { y: 545.0, x0: 50.0, x1: 750.0 })
+            (vec![smooth(&p, 10.0, 2)], Mount::Rail { y: 545.0, x0: 10.0, x1: 790.0 })
         }
         Shape::Boss => {
             // Rows with open columns at the sides, so there is always a way up to the boss.
@@ -487,7 +487,7 @@ fn attempt(shape: Shape, r: &mut Rng) -> (Vec<Vec<Pos2>>, Mount) {
                 pos2(50.0, 205.0), pos2(300.0, 205.0 + dip), pos2(585.0 + a, 205.0), pos2(585.0 + a, 285.0), pos2(400.0, 285.0 + dip),
                 pos2(200.0 + a, 285.0), pos2(200.0 + a, 365.0), pos2(450.0, 365.0 + dip), pos2(745.0, 365.0), pos2(745.0, 448.0), pos2(400.0, 448.0), pos2(95.0, 440.0),
             ];
-            (vec![smooth(&p, 24.0, 3)], Mount::Rail { y: 548.0, x0: 60.0, x1: 740.0 })
+            (vec![smooth(&p, 24.0, 3)], Mount::Rail { y: 548.0, x0: 10.0, x1: 790.0 })
         }
         _ => crate::shapes::draw(shape, r),
     }

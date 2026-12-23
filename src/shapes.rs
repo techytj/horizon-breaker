@@ -116,7 +116,7 @@ fn saw(x0: f32, x1: f32, y: f32, amp: f32, teeth: usize, r: f32) -> Vec<Pos2> {
 }
 
 pub fn draw(shape: Shape, r: &mut Rng) -> (Vec<Vec<Pos2>>, Mount) {
-    let rail = Mount::Rail { y: 545.0, x0: 50.0, x1: 750.0 };
+    let rail = Mount::Rail { y: 545.0, x0: 10.0, x1: 790.0 };
     let from = r.range(0.0, 1.0);
     let flat = |p: &[(f32, f32)]| p.iter().map(|q| pos2(q.0, q.1)).collect::<Vec<_>>();
     let (p, mount) = match shape {
@@ -348,8 +348,8 @@ pub fn draw(shape: Shape, r: &mut Rng) -> (Vec<Vec<Pos2>>, Mount) {
         }
         Shape::Wall => {
             let (k, ph) = (r.range(1.2, 1.6), r.range(0.0, TAU));
-            let lanes = span(715.0, 205.0, 6).map(|x| span(0.0, 1.0, 40).map(|u| pos2(x + 17.0 * (u * k * TAU + ph).sin(), 98.0 + 404.0 * u)).collect());
-            (lace(lanes.collect()), Mount::Column { x: 66.0, y0: 80.0, y1: 520.0 })
+            let lanes = span(715.0, 205.0, 6).map(|x| span(0.0, 1.0, 40).map(|u| pos2(x + 17.0 * (u * k * TAU + ph).sin(), 80.0 + 398.0 * u)).collect());
+            (lace(lanes.collect()), Mount::Column { x: 66.0, y0: 60.0, y1: 556.0 })
         }
         // ----- seventh levels -----
         Shape::Stack => {
@@ -406,10 +406,10 @@ pub fn draw(shape: Shape, r: &mut Rng) -> (Vec<Vec<Pos2>>, Mount) {
         Shape::Flares => {
             let l = r.range(68.0, 76.0);
             let mut a = vec![pos2(54.0, 40.0)];
-            a.extend(span(0.0, 1.0, 240).map(|u| pos2(54.0 + l - l * (u * 3.0 * TAU).cos(), 72.0 + 456.0 * u + l * (u * 3.0 * TAU).sin())));
-            a.push(pos2(54.0, 560.0));
-            let b: Vec<Pos2> = a.iter().map(|q| pos2(W - q.x, H - q.y)).collect();
-            return (vec![smooth(&a, 8.0, 1), smooth(&b, 8.0, 1)], Mount::Column { x: 400.0, y0: 80.0, y1: 520.0 });
+            a.extend(span(0.0, 1.0, 240).map(|u| pos2(54.0 + l - l * (u * 3.0 * TAU).cos(), 72.0 + 420.0 * u + l * (u * 3.0 * TAU).sin())));
+            a.push(pos2(54.0, 522.0));
+            let b: Vec<Pos2> = a.iter().map(|q| pos2(W - q.x, 562.0 - q.y)).collect();
+            return (vec![smooth(&a, 8.0, 1), smooth(&b, 8.0, 1)], Mount::Column { x: 400.0, y0: 80.0, y1: 558.0 });
         }
         // ----- last levels -----
         Shape::Drop => {

@@ -326,6 +326,14 @@ impl App {
                             b.power = Some((Power::ALL[i % Power::ALL.len()], 14.0));
                         }
                     }
+                    // (HB_SLIDE=0 to 100 puts a sliding cannon that far along its rail)
+                    if let Some(n) = crate::diag::setting("slide").and_then(|s| s.parse::<f32>().ok()) {
+                        match p.game.level.mount {
+                            Mount::Rail { x0, x1, .. } => p.game.pos.x = x0 + (x1 - x0) * n / 100.0,
+                            Mount::Column { y0, y1, .. } => p.game.pos.y = y0 + (y1 - y0) * n / 100.0,
+                            _ => {}
+                        }
+                    }
                     // (HB_LOAD=laser, cannon, lightning, rockets or paint puts a special shot in the
                     // cannon; HB_FIRE=n fires it and runs n steps)
                     if let Some(l) = crate::diag::setting("load") {
