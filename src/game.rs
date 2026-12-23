@@ -274,6 +274,10 @@ pub struct Game {
     /// and since its black hole did (track cleared); 0 while they're open.
     pub gate_ice: Vec<f32>,
     pub hole_ice: Vec<f32>,
+    /// The adventure's last boss: its black hole stays open, and the ending grows out of it.
+    pub last: bool,
+    /// A shot has been fired: from here on, quitting an Adventure track costs a life.
+    pub begun: bool,
     pub stage: u32,
     pub colors: usize,
     pub speed: f32,
@@ -372,6 +376,8 @@ impl Game {
             spawning: true,
             gate_ice: vec![],
             hole_ice: vec![],
+            last: false,
+            begun: false,
             stage: 1,
             slow: 0.0,
             reverse: 0.0,
@@ -479,6 +485,7 @@ impl Game {
             return false;
         }
         let kind = self.load;
+        self.begun = true;
         self.events.push(Ev::Fire(kind));
         self.recoil = 1.0;
         if let Load::Laser(n) = kind {
@@ -781,6 +788,13 @@ impl Game {
         let n = self.clear_where(|_, p| p.distance(at) < r);
         self.add(n * 10);
         n
+    }
+
+    /// One blow that ends it, for pictures and tests.
+    pub fn beat_boss(&mut self) {
+        if let Some(p) = self.boss.as_ref().map(|b| b.p) {
+            self.hurt_boss(p, 1000.0);
+        }
     }
 
     fn hurt_boss(&mut self, at: Pos2, k: f32) {
@@ -1239,7 +1253,7 @@ impl Game {
                 self.tracks[ti].balls.retain(|b| b.s >= D);
             }
             let t = &self.tracks[ti];
-            let swept = clear && if self.boss.is_some() { self.phase_t > 0.5 } else { self.sweep.get(ti).is_some_and(|s| *s >= t.path.len()) };
+            let swept = clear && !self.last && if self.boss.is_some() { self.phase_t > 0.5 } else { self.sweep.get(ti).is_some_and(|s| *s >= t.path.len()) };
             let ends = [t.path.at(0.0), t.path.at(t.path.len())];
             for (ice, now, p) in [(&mut self.gate_ice[ti], shut, ends[0]), (&mut self.hole_ice[ti], swept, ends[1])] {
                 if *ice > 0.0 {

@@ -93,6 +93,8 @@ struct Play {
     /// Stars won and whether this was a best, worked out once when the level ends.
     result: Option<Outcome>,
     end_t: f32,
+    /// Seconds since the last boss's black hole began pulling the level in.
+    pull: f32,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -283,6 +285,33 @@ impl App {
                 self.group = n.min(4);
             }
             "players" => self.screen = Screen::Players,
+            // (pull:n is the last boss beaten, n tenths of a second into its hole's pull; pull:0
+            // plays it from the moment the boss goes down, once the ending's music has loaded)
+            "pull" => {
+                self.start(LevelId::Boss(WORLDS - 1), Mode::Journey);
+                if let Some(p) = &mut self.play {
+                    let mut bot = Bot::new(1.0, 0.2, 4);
+                    for _ in 0..(8.0 / DT) as usize {
+                        bot.act(&mut p.game);
+                        p.game.step();
+                        for e in p.game.events.drain(..).collect::<Vec<_>>() {
+                            p.fx.event(&e, &p.game);
+                        }
+                        p.fx.step(DT, &p.game);
+                    }
+                    if n > 0 {
+                        p.game.beat_boss();
+                        for _ in 0..(3.0 / DT) as usize {
+                            p.game.step();
+                            for e in p.game.events.drain(..).collect::<Vec<_>>() {
+                                p.fx.event(&e, &p.game);
+                            }
+                            p.fx.step(DT, &p.game);
+                        }
+                        p.pull = n as f32 / 10.0;
+                    }
+                }
+            }
             // (finale:n starts n seconds into the ending, for pictures)
             "finale" => {
                 self.begin_finale();
@@ -393,7 +422,8 @@ impl App {
             }
         };
         let seed = if self.opts.shot.is_some() { 3 } else { rng::time_seed() };
-        let game = Game::new(level, self.save.perks(), mode == Mode::Endless, seed);
+        let mut game = Game::new(level, self.save.perks(), mode == Mode::Endless, seed);
+        game.last = mode == Mode::Journey && id == LevelId::Boss(WORLDS - 1);
         self.audio.send(Msg::Scene);
         self.audio.send(Msg::Boss(matches!(id, LevelId::Boss(_))));
         self.play = Some(Play {
@@ -406,6 +436,7 @@ impl App {
             run: Run::default(),
             result: None,
             end_t: 0.0,
+            pull: 0.0,
         });
         self.screen = Screen::Play;
         self.fade = 0.0;
@@ -621,7 +652,7 @@ impl App {
                     if self.save.lives == 0 {
                         o.over = true;
                         o.score = self.run_score;
-                        self.save.lives = 3;
+                        self.save.out_of_lives();
                         self.run_score = 0;
                     }
                 }
@@ -780,6 +811,11 @@ impl App {
     /// How far into the ending, while it plays.
     pub fn finale(&self) -> Option<f32> {
         (self.screen == Screen::Finale).then_some(self.finale_t)
+    }
+
+    /// The ending's clock, below 0, while the last level falls into its black hole.
+    pub fn pull(&self) -> Option<f32> {
+        self.play.as_ref().filter(|p| self.screen == Screen::Play && p.pull > 0.0).map(|p| (p.pull - crate::finale::PULL).min(0.0))
     }
 
     pub fn level(&self) -> Option<(&Game, &Fx)> {
@@ -1711,6 +1747,10 @@ impl App {
             }
         }
 
+        if self.opts.scene.as_deref() == Some("pull:0") && self.audio.finale_ready() && p.game.time > 0.0 {
+            p.game.beat_boss();
+        }
+
         // Time.
         if !p.paused && self.opts.shot.is_none() {
             p.acc += dt;
@@ -1725,7 +1765,10 @@ impl App {
             let ev: Vec<Ev> = p.game.events.drain(..).collect();
             for e in &ev {
                 p.fx.event(e, &p.game);
-                self.sounds(e);
+                // (no fanfare for the very last boss: its black hole has other plans)
+                if !(p.game.last && matches!(e, Ev::Won)) {
+                    self.sounds(e);
+                }
             }
             if !ev.is_empty() && !self.opts.bench {
                 p.run.see(&ev, &p.game, &mut self.save.tally);
@@ -1741,8 +1784,12 @@ impl App {
             p = self.play.take().unwrap();
         }
 
+        // the score fades as the last level falls into its black hole
+        let solid = ui.opacity();
+        ui.set_opacity(solid * (1.0 - p.pull * 1.6).max(0.0));
         view::draw(&ui.painter().with_clip_rect(r), &v, &p.fx);
         self.hud(ui, hud, &p, tall);
+        ui.set_opacity(solid);
         if !over && !p.paused {
             let res = ui.interact(pause_r, ui.scope_id().with("pause"), Sense::click());
             let h = ctx.animate_bool(res.id, res.hovered());
@@ -1763,9 +1810,20 @@ impl App {
         if let Some(o) = p.result {
             p.end_t += dt;
             // beating the last boss of the adventure: the ending, once the dust settles
-            if p.mode == Mode::Journey && o.won && p.game.level.id == LevelId::Boss(WORLDS - 1) {
-                if p.end_t > 2.4 {
+            // its black hole grows into the ending's (which waits a little for its music)
+            if o.won && p.game.last {
+                let quiet = self.opts.shot.is_some() || !self.opts.tour.is_empty();
+                if self.opts.shot.is_none() && (p.pull > 0.0 || (p.end_t > 0.7 && (quiet || p.end_t > 8.0 || self.audio.finale_ready()))) {
+                    if p.pull == 0.0 {
+                        self.audio.send(Msg::Pull(true));
+                    }
+                    p.pull += if quiet { 1.0 / 60.0 } else { dt };
+                }
+                if p.pull >= crate::finale::PULL {
                     self.begin_finale();
+                    // (it's the same picture: no fade from black)
+                    self.fade = 1.0;
+                    self.audio.send(Msg::Finale(true));
                 }
                 return;
             }
@@ -1965,24 +2023,43 @@ impl App {
     }
 
     fn pause_card(&mut self, ui: &mut Ui, r: Rect) {
+        let Some((id, mode, cost)) = self.play.as_ref().map(|p| (p.game.level.id, p.mode, p.mode == Mode::Journey && p.game.begun && matches!(p.game.phase, Phase::Play | Phase::Losing))) else { return };
         let u = unit(r);
+        // No starting over in the adventure (that would dodge losing a life), nor in a one-life run.
+        let again = matches!(mode, Mode::Endless | Mode::Trial);
+        let slots = if self.confirm_quit || again { 3 } else { 2 };
+        let h = (48.0 * u).max(44.0);
         ui.painter().rect_filled(r, 0.0, Color32::from_black_alpha(150));
-        let q = Rect::from_center_size(r.center(), vec2((360.0 * u).min(r.width() - 32.0), 86.0 * u + 3.0 * (48.0 * u).max(44.0) + 52.0 * u));
+        let q = Rect::from_center_size(r.center(), vec2((360.0 * u).min(r.width() - 32.0), 86.0 * u + slots as f32 * (h + 12.0 * u) + 16.0 * u));
         block(ui, q);
         panel(ui.painter(), q, u, 0.96);
-        ui.painter().text(pos2(q.center().x, q.top() + 44.0 * u), Align2::CENTER_CENTER, if self.confirm_quit { "Leave this track?" } else { "Paused" }, title_font(29.0 * u), col(ICE));
-        let h = (48.0 * u).max(44.0);
+        ui.painter().text(pos2(q.center().x, q.top() + 44.0 * u), Align2::CENTER_CENTER, if self.confirm_quit { "Quit this track?" } else { "Paused" }, title_font(29.0 * u), col(ICE));
         let w = q.width() - 56.0 * u;
         let at = |i: usize| Rect::from_min_size(pos2(q.left() + 28.0 * u, q.top() + 86.0 * u + i as f32 * (h + 12.0 * u)), vec2(w, h));
-        let Some((id, mode)) = self.play.as_ref().map(|p| (p.game.level.id, p.mode)) else { return };
         if self.confirm_quit {
-            let t = if mode == Mode::Iron || mode == Mode::Rush { "This run isn't saved." } else { "Your progress on this track is lost." };
-            ui.painter().text(pos2(q.center().x, at(0).center().y), Align2::CENTER_CENTER, t, body(15.0 * u), col(CREAM));
+            let t = if matches!(mode, Mode::Iron | Mode::Rush) {
+                "You'll lose your progress. This run isn't saved.".to_string()
+            } else if cost && self.save.lives <= 1 {
+                format!("You'll lose your progress and your last life, and go back to {}.", LevelId::Normal(self.save.open / 11, 0).label())
+            } else if cost {
+                "You'll lose your progress on this track, and a life.".to_string()
+            } else {
+                "You'll lose your progress on this track.".to_string()
+            };
+            para(ui.painter(), at(0).translate(vec2(0.0, -6.0 * u)), &t, body(15.0 * u), col(CREAM), true);
             if self.button(ui, at(1), "Stay", Look::Main, true) {
                 self.confirm_quit = false;
             }
-            if self.button(ui, at(2), "Leave", Look::Glass, true) {
-                self.go(if mode == Mode::Iron || mode == Mode::Rush { Screen::Modes } else { Screen::Map(mode) });
+            if self.button(ui, at(2), "Quit", Look::Glass, true) {
+                self.confirm_quit = false;
+                if cost {
+                    // (out of lives: the end card says so, and leads back to the world's first track)
+                    self.finish();
+                    if self.play.as_ref().and_then(|p| p.result).is_some_and(|o| o.over) {
+                        return;
+                    }
+                }
+                self.go(if matches!(mode, Mode::Iron | Mode::Rush) { Screen::Modes } else { Screen::Map(mode) });
             }
             return;
         }
@@ -1991,13 +2068,11 @@ impl App {
                 p.paused = false;
             }
         }
-        // Starting over costs nothing on replays, but a one-life run has no do-overs.
-        let again = !matches!(mode, Mode::Iron | Mode::Rush);
-        if self.button(ui, at(1), "Restart track", Look::Glass, again) {
+        if again && self.button(ui, at(1), "Restart track", Look::Glass, true) {
             self.start(id, mode);
             return;
         }
-        if self.button(ui, at(2), "Leave", Look::Glass, true) {
+        if self.button(ui, at(slots - 1), "Quit", Look::Glass, true) {
             self.confirm_quit = true;
         }
     }
@@ -2048,7 +2123,7 @@ impl App {
             y += 88.0 * u;
         } else {
             let line = match (mode, o.won, o.over) {
-                (Mode::Journey, false, true) => "Your score starts again. Every track you opened stays open.".to_string(),
+                (Mode::Journey, false, true) => format!("Out of lives. {} starts again from {}. You keep your stars.", WORLD[self.save.open / 11].name, LevelId::Normal(self.save.open / 11, 0).label()),
                 (Mode::Journey, false, false) => format!("{} {} left", self.save.lives, if self.save.lives == 1 { "life" } else { "lives" }),
                 (Mode::Rush, true, true) => format!("Total time {}{}", clock(self.run_time), if o.best { ", a new best" } else { "" }),
                 (Mode::Trial, true, _) => clock(time),
@@ -2075,9 +2150,15 @@ impl App {
         let (b1, b2) = (Rect::from_min_size(pos2(main.left(), main.bottom() + 12.0 * u), vec2(half, h)), Rect::from_min_size(pos2(main.left() + half + 10.0 * u, main.bottom() + 12.0 * u), vec2(half, h)));
         let enter = enter_alone(ui) && t > 0.8;
         let forward = o.won && !o.over && mode != Mode::Trial && !(mode == Mode::Journey && last);
-        let label = if forward { "Next" } else if mode == Mode::Journey && o.won { "Main menu" } else if matches!(mode, Mode::Iron | Mode::Rush) { "Run again" } else { "Try again" };
+        // out of lives: back to the first track of the world you'd reached
+        let back = (mode == Mode::Journey && !o.won && o.over).then_some(LevelId::Normal(self.save.open / 11, 0));
+        let to_start = back.map(|b| format!("Start again at {}", b.label()));
+        let label = if let Some(t) = &to_start { t.as_str() } else if forward { "Next" } else if mode == Mode::Journey && o.won { "Main menu" } else if matches!(mode, Mode::Iron | Mode::Rush) { "Run again" } else { "Try again" };
         if self.button(ui, main, label, Look::Main, t > 0.6) || enter {
-            if forward {
+            if let Some(b) = back {
+                self.world = b.world();
+                self.start(b, mode);
+            } else if forward {
                 self.next_level();
             } else if mode == Mode::Journey && o.won {
                 self.go(Screen::Title);
@@ -2095,6 +2176,9 @@ impl App {
             return;
         }
         if self.button(ui, b2, if matches!(mode, Mode::Iron | Mode::Rush) { "Modes" } else { "Map" }, Look::Glass, t > 0.6) {
+            if let Some(b) = back {
+                self.world = b.world();
+            }
             self.go(if matches!(mode, Mode::Iron | Mode::Rush) { Screen::Modes } else { Screen::Map(mode) });
         }
     }

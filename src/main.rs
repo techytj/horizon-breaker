@@ -312,8 +312,9 @@ async fn play() {
     let assets = view::Assets::new(&gui.ctx, big, bosses, gun, badges);
     let shot = arg("--screenshot");
     let tour = arg("--tour").and_then(|f| std::fs::read_to_string(f).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default();
-    let opts = app::Opts { shot: shot.clone(), scene: arg("--scene"), demo: arg("--demo").and_then(|s| s.parse().ok()).unwrap_or(0.0), // (HB_KEEP lets a scripted tour save, to test that; give it a folder of its own)
-        unlock: flag("--unlock") || (quiet && diag::setting("keep").is_none()), bench: benching(), tour };
+    let opts = app::Opts { shot: shot.clone(), scene: arg("--scene").or_else(|| diag::setting("scene")), demo: arg("--demo").and_then(|s| s.parse().ok()).unwrap_or(0.0), // (HB_KEEP lets a scripted tour save, to test that; give it a folder of its own)
+        // (HB_SCENE is for a TV, which has no command line; like --unlock, it never touches the save)
+        unlock: flag("--unlock") || diag::setting("scene").is_some() || (quiet && diag::setting("keep").is_none()), bench: benching(), tour };
     let touring = !opts.tour.is_empty();
     let mut app = app::App::new(&gui.ctx, assets, opts);
     let mut board = board::Board::new(tex, menu_sky());
@@ -357,10 +358,10 @@ async fn play() {
         clear_background(Color::from_rgba(4, 6, 14, 255));
         match (app.finale(), app.level()) {
             (Some(t), _) => board.finale(t),
-            (None, Some((g, fx))) => board.draw(&app.field, g, fx),
+            (None, Some((g, fx))) => board.draw(&app.field, g, fx, app.pull()),
             (None, None) => board.menu(app.hole.map(|(c, r)| (vec2(c.x, c.y), r)), app.calm()),
         }
-        if app.finale().is_none() {
+        if app.finale().is_none() && !app.level().is_some_and(|(g, _)| g.last) {
             board.cine = None;
         }
         gui.paint();

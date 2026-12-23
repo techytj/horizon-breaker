@@ -169,9 +169,14 @@ impl Board {
     }
 
     fn draw_sky_a(&self, drift: Vec2, alpha: f32) -> (Rect, f32) {
+        self.draw_sky_z(drift, alpha, if drift == Vec2::ZERO { 1.0 } else { 1.05 })
+    }
+
+    /// `zoom` leaves spare sky past the edges for it to drift by.
+    fn draw_sky_z(&self, drift: Vec2, alpha: f32, zoom: f32) -> (Rect, f32) {
         let (sw, sh) = (screen_width(), screen_height());
         let place = |t: &Texture2D| {
-            let k = (sw / t.width()).max(sh / t.height()) * if drift == Vec2::ZERO { 1.0 } else { 1.05 };
+            let k = (sw / t.width()).max(sh / t.height()) * zoom;
             let (w, h) = (t.width() * k, t.height() * k);
             Rect::new((sw - w) / 2.0 + drift.x * sw, (sh - h) / 2.0 + drift.y * sw, w, h)
         };
@@ -200,7 +205,7 @@ impl Board {
         let mut sky = Rect::default();
         if t < SHATTER {
             let shake = Cinema::shake(t, s);
-            sky = self.draw_sky(shake / screen_width()).0;
+            sky = self.draw_sky_z(shake / screen_width(), 1.0, 1.0 + 0.05 * crate::art::smooth(0.0, 1.5, t)).0;
             if t >= FLASH {
                 cine.capture(&self.tex.bg, sky);
             }
@@ -261,7 +266,18 @@ impl Board {
     }
 
     /// The level itself.
-    pub fn draw(&mut self, v: &View, g: &Game, fx: &Fx) {
+    /// `pull` is the ending's clock (below 0) while the last level falls into its black hole.
+    pub fn draw(&mut self, v: &View, g: &Game, fx: &Fx, pull: Option<f32>) {
+        // the last boss: get the ending ready as the level opens, so nothing stalls when it starts
+        let mut cine = g.last.then(|| self.cine.take().unwrap_or_else(crate::finale::Cinema::new));
+        if let (Some(c), Some(t)) = (&mut cine, pull) {
+            c.take_over(fx.clock, t);
+        }
+        self.level(v, g, fx, cine.as_ref().zip(pull));
+        self.cine = cine;
+    }
+
+    fn level(&mut self, v: &View, g: &Game, fx: &Fx, pull: Option<(&crate::finale::Cinema, f32)>) {
         if self.built != Some(g.level.id) {
             self.built = Some(g.level.id);
             self.tracks = g.tracks.iter().enumerate().map(|(i, t)| Track::new(&t.path, g.level.id.stop() + i)).collect();
@@ -272,12 +288,20 @@ impl Board {
         let k = v.scale;
         // the artwork's scale, and field to screen
         let sc = k * ART;
-        let at = |p: egui::Pos2| v2(v.to(p));
         let art = |p: Vec2| vec2(v.origin.x, v.origin.y) + p * sc;
         let (sw, sh) = (screen_width(), screen_height());
         let danger = fx.open;
 
         let (sky, a) = if skip("sky") { (Rect::default(), 0.0) } else { self.draw_sky(Vec2::ZERO) };
+        if let (Some((cine, t)), Some(track)) = (pull, self.tracks.first()) {
+            let from = (art(track.lane.at(track.lane.len)), sc);
+            cine.pull(tex, sky, from, danger, t, |m| {
+                unsafe { get_internal_gl() }.quad_gl.push_model_matrix(m);
+                self.pieces(v, g, fx, true);
+                unsafe { get_internal_gl() }.quad_gl.pop_model_matrix();
+            });
+            return;
+        }
         for (i, t) in self.tracks.iter().enumerate() {
             let swirl = 0.35 + 0.5 * danger + 0.06 * (time * 0.7 + i as f32).sin();
             if !skip("lens") {
@@ -287,6 +311,20 @@ impl Board {
         if danger > 0.02 {
             draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.8, 0.05, 0.05, danger * (0.09 + 0.07 * (time * 8.0).sin())));
         }
+
+        self.pieces(v, g, fx, false);
+    }
+
+    /// Everything in the level but the sky; `falling` leaves out the black hole too.
+    fn pieces(&self, v: &View, g: &Game, fx: &Fx, falling: bool) {
+        let tex = &self.tex;
+        let time = fx.clock;
+        let k = v.scale;
+        let sc = k * ART;
+        let at = |p: egui::Pos2| v2(v.to(p));
+        let art = |p: Vec2| vec2(v.origin.x, v.origin.y) + p * sc;
+        let (sw, sh) = (screen_width(), screen_height());
+        let danger = if falling { 0.0 } else { fx.open };
 
         let meshes = |pick: &dyn Fn(&Track) -> &Vec<Mesh>, t: &Track| {
             unsafe { get_internal_gl() }.quad_gl.push_model_matrix(Mat4::from_translation(vec3(v.origin.x, v.origin.y, 0.0)) * Mat4::from_scale(vec3(sc, sc, 1.0)));
@@ -313,7 +351,7 @@ impl Board {
             }
         }
         for t in &self.tracks {
-            if !skip("hole") {
+            if !falling && !skip("hole") {
                 crate::blackhole::draw_disk(&tex.hole, &tex.glow, art(t.lane.at(t.lane.len)), sc, time, danger);
             }
             if !skip("rails") {
@@ -333,7 +371,7 @@ impl Board {
                     crate::gate::draw_ice(&tex.gate, &tex.glow, art(t.lane.at(0.0)), sc, time, ice);
                 }
             }
-            if !skip("horizon") {
+            if !falling && !skip("horizon") {
                 let p = art(t.lane.at(t.lane.len));
                 crate::blackhole::draw_horizon(&tex.hole, &tex.glow, p, sc, time, danger);
                 if let Some(&ice) = g.hole_ice.get(ti).filter(|t| **t > 0.0) {

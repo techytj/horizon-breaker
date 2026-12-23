@@ -9,6 +9,9 @@ use std::f32::consts::{PI, TAU};
 
 // The timeline, in seconds. The music (`synth::finale_score`) is written to the same marks.
 /// The marbles fall in and the hole goes wild.
+/// Before the start: the last boss's black hole grows to fill the screen, and the level
+/// falls into it. The ending's clock runs from -PULL to 0 meanwhile.
+pub const PULL: f32 = 3.6;
 pub const COLLAPSE: f32 = 6.0;
 /// The singularity bursts.
 pub const FLASH: f32 = 8.0;
@@ -81,6 +84,16 @@ struct Speck {
     bright: f32,
 }
 
+/// How the hole looks at one moment. `near` runs from 0, in its level, to 1, the ending's.
+struct Look {
+    c: Vec2,
+    sc: f32,
+    lens: f32,
+    swirl: f32,
+    danger: f32,
+    near: f32,
+}
+
 pub struct Cinema {
     add: Material,
     /// The last world's sky, as it was when the singularity burst, and where it lay.
@@ -95,6 +108,8 @@ pub struct Cinema {
     /// Light-speed travel so far, and the time it was worked out for.
     went: f32,
     last: f32,
+    /// How far round the hole had already turned when it was taken over from the level.
+    spin: Option<f32>,
 }
 
 const ADD_VERTEX: &str = r#"#version 100
@@ -200,7 +215,33 @@ impl Cinema {
             let c = [[0.45, 0.62, 1.0], [0.62, 0.50, 1.0], [0.85, 0.55, 0.95], [0.55, 0.80, 1.0]][i % 4];
             galaxy.push(Speck { r: d, a, size: 6.0 + r.f() * 10.0 * (1.2 - d), c, bright: 0.08 + 0.09 * r.f() });
         }
-        Cinema { add: additive(), old: None, shards: vec![], cracks: vec![], reach: 1.0, stars, galaxy, went: 0.0, last: 0.0 }
+        Cinema { add: additive(), old: None, shards: vec![], cracks: vec![], reach: 1.0, stars, galaxy, went: 0.0, last: 0.0, spin: None }
+    }
+
+    /// Carry on from a level's own hole, which has been turning for `clock` seconds.
+    pub fn take_over(&mut self, clock: f32, t: f32) {
+        self.spin.get_or_insert(clock - t * 0.7);
+    }
+
+    /// The hole on its way from its place in the level (`from`: where, and the artwork's
+    /// scale there) to the middle of the screen, with `level` drawn between its disk and
+    /// its dark heart. `t` runs from -PULL to 0, where it is exactly the ending's hole.
+    pub fn pull(&self, tex: &Tex, sky: Rect, from: (Vec2, f32), danger: f32, t: f32, level: impl FnOnce(Mat4)) {
+        let (sw, sh) = (screen_width(), screen_height());
+        let s = sw.min(sh);
+        let near = smooth(-PULL, 0.0, t);
+        let c = from.0.lerp(vec2(sw / 2.0, sh / 2.0), near);
+        // sizes grow by the same factor each moment, so it swells evenly
+        let grow = |a: f32, b: f32| a * (b / a).powf(near);
+        let look = Look { c, sc: grow(from.1, s * 0.78 / 190.0), lens: grow(64.0 * from.1, s * 0.33), swirl: 0.35 + 0.15 * near, danger: danger * (1.0 - near), near };
+        self.back(tex, sky, s, t, &look);
+        // the level shrinks and swirls into the hole, slowly at first
+        let u = ((t + PULL) / (PULL * 0.8)).clamp(0.0, 1.0);
+        let left = 1.0 - u * u * (3.0 - 2.0 * u);
+        if left > 0.004 {
+            level(Mat4::from_translation(c.extend(0.0)) * Mat4::from_rotation_z(2.6 * u * u * u) * Mat4::from_scale(vec3(left, left, 1.0)) * Mat4::from_translation(-from.0.extend(0.0)));
+        }
+        self.front(tex, s, t, &look);
     }
 
     /// The light-speed run: travel follows the speed, so the stars slow in step with it.
@@ -335,50 +376,68 @@ impl Cinema {
         gl_use_default_material();
     }
 
+    fn turned(&self, t: f32) -> f32 {
+        let fall = smooth(COLLAPSE, FLASH - 0.05, t);
+        self.spin.unwrap_or(0.0) + t * 0.7 + t.max(0.0).powi(2) * 0.08 + fall * fall * 14.0
+    }
+
+    /// The bent sky, the disk and the marbles on the far side.
+    fn back(&self, tex: &Tex, sky: Rect, s: f32, t: f32, look: &Look) {
+        crate::blackhole::draw_lens(&tex.lens_mat, &tex.bg, sky, look.c, look.lens, look.swirl, 1.0);
+        if look.sc * 190.0 >= 1.0 {
+            crate::blackhole::draw_disk(&tex.hole, &tex.glow, look.c, look.sc, self.turned(t), look.danger);
+            Self::marbles(tex, s, t, look, false);
+        }
+    }
+
+    /// The dark heart, and the marbles on the near side.
+    fn front(&self, tex: &Tex, s: f32, t: f32, look: &Look) {
+        crate::blackhole::draw_horizon(&tex.hole, &tex.glow, look.c, look.sc, self.turned(t), look.danger);
+        Self::marbles(tex, s, t, look, true);
+    }
+
+    /// The last of the marbles spiral in, one after another.
+    fn marbles(tex: &Tex, s: f32, t: f32, look: &Look, near: bool) {
+        let mut list = vec![];
+        for k in 0..14 {
+            let kf = k as f32;
+            let go = 0.4 + kf * 0.36;
+            let left = 1.0 - smooth(go, go + 2.2, t);
+            if left <= 0.02 {
+                continue;
+            }
+            let r0 = s * 0.78 * (0.62 + 0.13 * (kf % 4.0));
+            // (while the hole is still growing they come in from beyond the screen)
+            let rad = (r0 * left.powf(1.4) + s * 0.04 * left) * (1.0 + 4.0 * (1.0 - look.near));
+            let ang = kf * 2.399 + t * (0.35 + 1.6 * (1.0 - left)) / (0.6 + 0.13 * (kf % 4.0));
+            let (x, y) = (ang.cos() * rad, ang.sin() * rad * 0.4);
+            let (sn, cs) = (-0.24f32).sin_cos();
+            let p = look.c + vec2(x * cs - y * sn, x * sn + y * cs);
+            let z = ang.sin();
+            if (z > 0.0) != near || (near && rad < 30.0 * look.sc) {
+                continue;
+            }
+            let r = s * 0.045 * [1.0, 0.75, 1.2, 0.85, 1.05][k % 5] * (0.35 + 0.65 * left) * (1.0 + 0.2 * z);
+            let q = Quat::from_rotation_z(ang) * Quat::from_rotation_y(-t * 1.3) * Quat::from_rotation_x(kf);
+            list.push((k % 6, p, r, q, (0.75 + 0.25 * z.max(0.0)) * left.powf(0.3)));
+        }
+        list.sort_by(|a, b| a.2.total_cmp(&b.2));
+        draw_marbles_batched(tex, &list);
+    }
+
     /// The last black hole: the final marbles fall in, jets blaze, then it collapses.
     fn hole(&self, tex: &Tex, sky: Rect, c: Vec2, s: f32, t: f32) {
         let fall = smooth(COLLAPSE, FLASH - 0.05, t);
         let shrink = 1.0 - fall.powf(2.4);
         let size = s * (0.78 + 0.08 * smooth(0.0, COLLAPSE, t)) * shrink;
         let danger = smooth(0.5, COLLAPSE, t);
-        let spin_t = t * 0.7 + t * t * 0.08 + fall * fall * 14.0;
         let lens = s * 0.33 * (1.0 + 1.9 * fall) * (1.0 - fall.powf(8.0));
-        crate::blackhole::draw_lens(&tex.lens_mat, &tex.bg, sky, c, lens, 0.5 + 3.5 * fall, 1.0);
+        let look = Look { c, sc: size / 190.0, lens, swirl: 0.5 + 3.5 * fall, danger, near: 1.0 };
+        self.back(tex, sky, s, t, &look);
         if size < 1.0 {
             return;
         }
-        let sc = size / 190.0;
-        crate::blackhole::draw_disk(&tex.hole, &tex.glow, c, sc, spin_t, danger);
-        // the last of the marbles spiral in, one after another
-        let marbles = |near: bool| {
-            let mut list = vec![];
-            for k in 0..14 {
-                let kf = k as f32;
-                let go = 0.4 + kf * 0.36;
-                let left = 1.0 - smooth(go, go + 2.2, t);
-                if left <= 0.02 {
-                    continue;
-                }
-                let r0 = s * 0.78 * (0.62 + 0.13 * (kf % 4.0));
-                let rad = r0 * left.powf(1.4) + s * 0.04 * left;
-                let ang = kf * 2.399 + t * (0.35 + 1.6 * (1.0 - left)) / (0.6 + 0.13 * (kf % 4.0));
-                let (x, y) = (ang.cos() * rad, ang.sin() * rad * 0.4);
-                let (sn, cs) = (-0.24f32).sin_cos();
-                let p = c + vec2(x * cs - y * sn, x * sn + y * cs);
-                let z = ang.sin();
-                if (z > 0.0) != near || (near && rad < 30.0 * size / 190.0) {
-                    continue;
-                }
-                let r = s * 0.045 * [1.0, 0.75, 1.2, 0.85, 1.05][k % 5] * (0.35 + 0.65 * left) * (1.0 + 0.2 * z);
-                let q = Quat::from_rotation_z(ang) * Quat::from_rotation_y(-t * 1.3) * Quat::from_rotation_x(kf);
-                list.push((k % 6, p, r, q, (0.75 + 0.25 * z.max(0.0)) * left.powf(0.3)));
-            }
-            list.sort_by(|a, b| a.2.total_cmp(&b.2));
-            draw_marbles_batched(tex, &list);
-        };
-        marbles(false);
-        crate::blackhole::draw_horizon(&tex.hole, &tex.glow, c, sc, spin_t, danger);
-        marbles(true);
+        self.front(tex, s, t, &look);
         // polar jets: twin beams of plasma that flicker and grow as it rages
         let jet = smooth(1.2, 4.8, t) * shrink;
         self.glows(|| {

@@ -20,6 +20,8 @@ pub enum Msg {
     Glass(bool),
     /// The ending's own score, from its start (or stopped).
     Finale(bool),
+    /// The last level starts falling into its black hole.
+    Pull(bool),
     /// Which world's song belongs to this screen.
     World(usize),
 }
@@ -33,6 +35,7 @@ struct Post {
     sfx: f32,
     glass: bool,
     finale: bool,
+    pull: bool,
     /// The ending's score is composed and loaded.
     ready: bool,
     world: usize,
@@ -45,11 +48,12 @@ impl Audio {
     pub fn send(&self, m: Msg) {
         let mut p = self.0.borrow_mut();
         match m {
-            Msg::Scene => (p.danger, p.boss) = (0.0, false),
+            Msg::Scene => (p.danger, p.boss, p.pull) = (0.0, false, false),
             Msg::Boss(b) => p.boss = b,
             Msg::Danger(d) => p.danger = d,
             Msg::Glass(g) => p.glass = g,
             Msg::Finale(f) => p.finale = f,
+            Msg::Pull(on) => p.pull = on,
             Msg::World(w) => p.world = w.min(crate::levels::WORLDS - 1),
             Msg::Volume { music, sfx } => (p.music, p.sfx) = (music, sfx),
         }
@@ -113,8 +117,13 @@ pub struct Player {
     /// effects volume chosen in the settings
     sfx_mult: f32,
     /// The ending's score: being composed, then loaded, and whether it's playing.
-    finale_job: Option<std::thread::JoinHandle<Vec<u8>>>,
+    finale_job: Option<std::thread::JoinHandle<[Vec<u8>; 2]>>,
     finale: Option<Sound>,
+    /// What plays as the last level falls into its black hole, and how loud the boss's
+    /// music still is under it. It rings on into the ending.
+    pull: Option<Sound>,
+    pull_on: bool,
+    under: f32,
     finale_on: bool,
 }
 
@@ -281,8 +290,11 @@ impl Player {
             laser_t: 0.0,
             sfx_mult: 1.0,
             // (a minute and a half of music: written on a spare core while the game runs)
-            finale_job: Some(std::thread::spawn(|| wav(&finale_score()))),
+            finale_job: Some(std::thread::spawn(|| [wav(&finale_score()), wav(&pull_score())])),
             finale: None,
+            pull: None,
+            pull_on: false,
+            under: 1.0,
             finale_on: false,
         }
     }
@@ -290,8 +302,11 @@ impl Player {
     /// Load the ending's score once it's been composed.
     pub async fn ready(&mut self, a: &Audio) {
         if self.finale_job.as_ref().is_some_and(|j| j.is_finished()) {
-            if let Ok(bytes) = self.finale_job.take().unwrap().join() {
-                self.finale = load_sound_from_bytes(&bytes).await.ok();
+            if let Ok([ending, pull]) = self.finale_job.take().unwrap().join() {
+                let t0 = std::time::Instant::now();
+                self.pull = load_sound_from_bytes(&pull).await.ok();
+                self.finale = load_sound_from_bytes(&ending).await.ok();
+                crate::diag::log(&format!("music: the ending loaded in {} ms", t0.elapsed().as_millis()));
             }
         }
         a.0.borrow_mut().ready = self.finale.is_some();
@@ -392,6 +407,15 @@ impl Player {
                 }
             }
         }
+        if p.pull != self.pull_on {
+            self.pull_on = p.pull;
+            if let Some(s) = self.pull.as_ref().filter(|_| p.pull) {
+                crate::diag::log("ending: the pull begins");
+                play_sound(s, PlaySoundParams { looped: false, volume: FINALE_VOLUME * p.music });
+            }
+        }
+        // the boss's music gives way to it
+        self.under = if p.pull { (self.under - dt * 1.4).max(0.0) } else { 1.0 };
         if p.finale != self.finale_on {
             if self.finale.is_some() {
                 if p.finale {
@@ -444,7 +468,7 @@ impl Player {
         for (i, s) in set.iter().flatten().enumerate() {
             let d = (want[i] - self.layer_vol[i]).clamp(-LAYER_FADE * dt, LAYER_FADE * dt);
             self.layer_vol[i] += d;
-            set_sound_volume(s, self.layer_vol[i] * MUSIC_VOLUME * p.music);
+            set_sound_volume(s, self.layer_vol[i] * self.under * MUSIC_VOLUME * p.music);
         }
         if p.danger > 0.8 {
             self.heart_t -= dt;

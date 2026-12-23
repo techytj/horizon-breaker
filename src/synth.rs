@@ -1195,6 +1195,92 @@ fn rise(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// The level falling into the last boss's black hole: `PULL` seconds that build to the
+/// moment it fills the screen, then a tail that rings on under the start of the ending's
+/// score, in the same D minor. A choir-like drone opens out while the level is torn loose
+/// (groans sliding down, debris spiralling in faster and faster), everything is sucked
+/// backwards into one point, and the hole lands with a boom.
+pub fn pull_score() -> Vec<f32> {
+    let hit = crate::finale::PULL - 0.35;
+    let total = n(crate::finale::PULL + 4.4);
+    let mut r = Rng(0x0B1A_C401);
+    let mut dry = vec![0.0f32; total];
+    let mut hall = vec![0.0f32; total];
+
+    // the ground gives way: a soft deep hit, then the drone, opening upwards as it grows
+    mix(&mut dry, 0, &sub_drop(82.0, 34.0, 2.2, 1.6), 0.6);
+    for (m, g, from) in [(26.0, 0.6, 0.0), (38.0, 0.5, 0.0), (45.0, 0.34, 0.3), (50.0, 0.28, 0.9), (53.0, 0.22, 1.5), (57.0, 0.18, 2.0), (62.0, 0.14, 2.4)] {
+        let len = crate::finale::PULL + 3.6;
+        let p = shaped(pad(midi(m), len), |t| rise(from, hit, t).powf(1.2).max(0.12 * rise(0.0, 0.6, t)) * (1.0 - 0.45 * rise(hit, hit + 0.8, t)) * (1.0 - rise(hit + 0.9, len - 0.1, t)));
+        mix(&mut hall, 0, &p, g);
+    }
+    let wind = shaped(whoosh(&mut r, hit + 0.1, 60.0, 1500.0, 0.45), |t| rise(0.0, hit, t).powf(1.6) * (1.0 - rise(hit - 0.02, hit + 0.1, t)));
+    mix(&mut dry, 0, &wind, 0.8);
+
+    // the rails and the gate tear loose: metal groaning downwards
+    for (t, f0, f1, len, g) in [(0.35, 294.0, 73.0, 1.5, 0.16), (1.1, 440.0, 82.0, 1.4, 0.15), (1.75, 587.0, 98.0, 1.2, 0.14)] {
+        let groan = shaped(fm_zap(f0, f1, len, 1.41, 2.2, 0.8), |x| rise(0.0, 0.25, x) * (1.0 - rise(len - 0.4, len, x)));
+        mix(&mut hall, n(t), &groan, g);
+    }
+    // debris spiralling in: struck glass and stone falling through D minor, ever quicker
+    let notes = [86.0, 81.0, 77.0, 74.0, 69.0, 65.0, 62.0, 57.0];
+    let (mut t, mut gap, mut k) = (0.5f32, 0.26f32, 0usize);
+    while t < hit - 0.12 {
+        let u = t / hit;
+        let m = notes[k % 8] + if k % 3 == 0 { 12.0 } else { 0.0 };
+        mix(&mut hall, n(t), &bell(midi(m), 0.9, 3.0), 0.05 + 0.08 * u);
+        if k % 2 == 0 {
+            mix(&mut dry, n(t), &log_drum(midi(m - 36.0), 0.3), 0.10 + 0.22 * u);
+        }
+        t += gap;
+        gap = (gap * 0.93).max(0.055);
+        k += 1;
+    }
+    // a heartbeat under it, racing
+    let (mut t, mut gap) = (0.7f32, 0.62f32);
+    while t < hit - 0.15 {
+        mix(&mut dry, n(t), &sub_drop(76.0, 38.0, 0.5, 6.0), 0.35 + 0.45 * t / hit);
+        t += gap;
+        gap = (gap * 0.82).max(0.17);
+    }
+    // the last breath rushes backwards into the hole
+    let mut swell = bell(midi(62.0), 1.7, 0.9);
+    for (m, g) in [(65.0, 0.7), (69.0, 0.7), (74.0, 0.6), (81.0, 0.35)] {
+        mix(&mut swell, 0, &bell(midi(m), 1.7, 0.9), g);
+    }
+    mix(&mut swell, 0, &noise_burst(&mut r, 1.7, 0.4, 1.8), 0.8);
+    let swell = reversed(swell);
+    mix(&mut hall, n(hit).saturating_sub(swell.len()), &swell, 0.42);
+    // a blink of near silence, so the landing hits harder
+    for i in n(hit - 0.09)..n(hit) {
+        let k = 1.0 - 0.85 * rise(hit - 0.09, hit - 0.03, i as f32 / SR);
+        dry[i] *= k;
+        hall[i] *= k;
+    }
+
+    // it fills the screen
+    mix(&mut dry, n(hit), &sub_drop(105.0, 29.0, 4.0, 0.9), 1.25);
+    mix(&mut dry, n(hit), &kick(1.0), 0.7);
+    mix(&mut hall, n(hit), &noise_burst(&mut r, 2.4, 0.22, 2.2), 0.45);
+    for (m, g) in [(38.0, 0.3), (50.0, 0.22), (57.0, 0.16), (62.0, 0.1)] {
+        mix(&mut hall, n(hit), &bell(midi(m), 4.0, 0.9), g);
+    }
+
+    let mut send = hall.clone();
+    for (s, d) in send.iter_mut().zip(&dry) {
+        *s += d * 0.25;
+    }
+    let verb = reverb(&send, 2.4, n(4.0));
+    let mut out = dry;
+    for ((o, h), v) in out.iter_mut().zip(&hall).zip(&verb) {
+        *o += h + v * 0.45;
+    }
+    out.truncate(total);
+    master(&mut out, 0.92, 0.9);
+    let end = total as f32 / SR;
+    shaped(out, |t| 1.0 - rise(end - 2.6, end, t))
+}
+
 /// The ending's score, written to the marks in `finale.rs`: a drone that builds while
 /// the black hole rages, a swell sucked into its collapse, the burst, the sky cracking
 /// and shattering like glass, a light-speed run, then a warm theme for the credits and
@@ -1442,6 +1528,41 @@ pub fn finale_score() -> Vec<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The fall into the last black hole: builds, holds its breath, lands, and is gone
+    /// before the ending's own music needs the room. (HB_WAV_PULL=file.wav writes the two joined.)
+    #[test]
+    fn pull_score_builds_and_lands() {
+        use crate::finale::PULL;
+        let x = pull_score();
+        assert!(x.iter().all(|v| v.is_finite() && v.abs() <= 0.93));
+        let rms = |a: f32, b: f32| {
+            let s = &x[n(a)..n(b).min(x.len())];
+            (s.iter().map(|v| v * v).sum::<f32>() / s.len() as f32).sqrt()
+        };
+        let hit = PULL - 0.35;
+        for k in 0..16 {
+            let a = k as f32 * 0.5;
+            if n(a + 0.1) < x.len() {
+                println!("{a:.1}s: rms {:.3}", rms(a, a + 0.5));
+            }
+        }
+        println!("breath {:.3}, landing {:.3}", rms(hit - 0.03, hit), rms(hit, hit + 0.4));
+        assert!(rms(2.4, 3.0) > rms(0.4, 1.0) * 1.3, "doesn't build");
+        assert!(rms(hit, hit + 0.4) > rms(2.4, 3.0) * 1.1, "the landing is weak");
+        assert!(rms(hit - 0.03, hit) < rms(hit, hit + 0.4) * 0.5, "no breath before the landing");
+        assert!(x[x.len() - 200..].iter().all(|v| v.abs() < 0.01), "cut off");
+        if let Ok(f) = std::env::var("HB_WAV_PULL") {
+            let mut j = finale_score();
+            j.truncate(n(14.0));
+            let mut both = vec![0.0; n(PULL) + j.len()];
+            mix(&mut both, 0, &x, 1.0);
+            mix(&mut both, n(PULL), &j, 1.0);
+            let peak = both.iter().take(n(PULL + 7.0)).fold(0.0f32, |m, v| m.max(v.abs()));
+            println!("joined peak {peak:.2}");
+            std::fs::write(f, wav(&both)).unwrap();
+        }
+    }
 
     /// The ending's score: the right length, clean, loud where the picture is loud and
     /// hushed in the breath before the burst. (HB_WAV=file.wav also writes it out.)

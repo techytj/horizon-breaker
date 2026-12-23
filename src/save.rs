@@ -207,6 +207,14 @@ impl Save {
     pub fn cleared(&self, id: LevelId) -> bool {
         self.best[id.stop()].stars & 1 == 1
     }
+    /// The last life is gone: the world you've reached starts over from its first track,
+    /// with new lives and a new score. Stars, bests and earlier worlds are kept.
+    pub fn out_of_lives(&mut self) -> LevelId {
+        self.open -= self.open % 11;
+        self.lives = 3;
+        self.run_score = 0;
+        LevelId::from_stop(self.open).unwrap_or(LevelId::Normal(0, 0))
+    }
     pub fn worlds_cleared(&self) -> usize {
         (0..WORLDS).filter(|w| self.cleared(LevelId::Boss(*w))).count()
     }
@@ -225,6 +233,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(d.parent().unwrap());
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn losing_every_life_starts_the_world_over() {
+        for (open, back) in [(0, 0), (7, 0), (11, 11), (21, 11), (60, 55), (STOPS - 1, 55)] {
+            let mut s = Save { open, lives: 0, run_score: 900, ..Default::default() };
+            s.best[open].stars = 7;
+            assert_eq!(s.out_of_lives().stop(), back);
+            assert!(s.open == back && s.lives == 3 && s.run_score == 0 && s.best[open].stars == 7);
+        }
     }
 
     #[test]
